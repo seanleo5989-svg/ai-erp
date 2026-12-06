@@ -1,0 +1,151 @@
+/* Shon Electronics · פרטי הפרויקט: עמוד אחד שמציג את המערכת למי שבודק אותה.
+   מבנה: פס עליון, פתיחה עם מספרים ותוכן העמוד, למה, ארבע שכבות, התהליכים לפי תחום, AI מול קוד, מסלול שאלה,
+   עקרונות וטכנולוגיות, כניסה להדגמה. תהליך הבנייה ומצב ההרצות לא כאן: הם במדריך הפרטי של שון.
+   בהיר כברירת מחדל, כהה וניגודיות גבוהה מהטוקנים. בלי אנימציות. */
+
+.pj-page { background: var(--bg); color: var(--ink); }
+.pj-wrap { inline-size: min(100% - 2.5rem, 68rem); margin-inline: auto; }
+
+/* פס עליון */
+.pj-bar { position: sticky; inset-block-start: 0; z-index: 20; border-block-end: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
+.pj-bar-in { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-block-size: 4rem; }
+.pj-brand { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--ink); text-decoration: none; }
+.pj-brand img { inline-size: 2.25rem; block-size: 2.25rem; border-radius: .6rem; }
+.pj-brand-name { font-family: var(--font-h); font-size: var(--fs-sm); letter-spacing: .22em; color: var(--ink-2); }
+.pj-brand-name b { color: var(--ink); font-weight: 800; }
+.pj-nav { display: flex; gap: var(--sp-2); }
+.pj-nav a { display: inline-flex; align-items: center; gap: var(--sp-2); min-block-size: 2.75rem; padding-inline: var(--sp-4); border-radius: var(--r-pill); border: 1px solid var(--line-strong); color: var(--ink); font-size: var(--fs-sm); font-weight: 600; text-decoration: none; }
+.pj-nav a:hover { border-color: var(--gold); }
+.pj-nav svg { inline-size: 1.1rem; block-size: 1.1rem; }
+
+/* פתיחה */
+.pj-hero { position: relative; overflow: hidden; padding-block: clamp(3rem, 2rem + 5vw, 6rem) clamp(2.5rem, 2rem + 3vw, 4rem); border-block-end: 1px solid var(--line); }
+.pj-hero::before { content: ""; position: absolute; inset: -40% -10% auto auto; inline-size: 70%; block-size: 120%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--gold) 18%, transparent), transparent 70%); }
+:root[data-contrast="high"] .pj-hero::before { display: none; }
+.pj-hero .pj-wrap { position: relative; }
+/* הלוגו בצד השני של הפתיחה, רק במסך רחב */
+.pj-hero-mark { position: absolute; inset-block-start: 1rem; inset-inline-end: 2%; inline-size: clamp(11rem, 6rem + 10vw, 15rem); block-size: auto; border-radius: 22%; filter: drop-shadow(0 24px 48px rgba(179, 134, 0, .28)); }
+@media (max-width: 60rem) { .pj-hero-mark { display: none; } }
+.pj-eyebrow { font-size: var(--fs-sm); font-weight: 600; color: var(--gold-ink); letter-spacing: .02em; }
+.pj-title { margin-block: var(--sp-3) var(--sp-4); font-family: var(--font-h); font-size: var(--fs-3xl); font-weight: 800; line-height: 1.05; letter-spacing: -.02em; max-inline-size: 18ch; }
+.pj-lede { max-inline-size: 60ch; font-size: var(--fs-lg); line-height: 1.75; color: var(--ink-2); }
+.pj-nw { white-space: nowrap; }
+.pj-by { margin-block-start: var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.pj-actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-block-start: var(--sp-5); }
+.pj-actions .btn { min-block-size: 3rem; padding-inline: 1.5rem; }
+
+/* תוכן העמוד */
+.pj-toc { margin-block-start: var(--sp-6); }
+.pj-toc ul { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0; list-style: none; }
+.pj-toc a { display: inline-flex; align-items: center; min-block-size: 2.75rem; padding-inline: var(--sp-4); border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--bg-solid); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; text-decoration: none; }
+.pj-toc a:hover { border-color: var(--gold); color: var(--ink); }
+
+.pj-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-block-start: clamp(2rem, 1.5rem + 2vw, 3rem); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-solid); }
+.pj-figs > div { display: flex; flex-direction: column-reverse; gap: var(--sp-1); padding: var(--sp-4) var(--sp-5); }
+.pj-figs > div + div { border-inline-start: 1px solid var(--line); }
+.pj-figs dt { font-size: var(--fs-sm); color: var(--muted); }
+.pj-figs dd { margin: 0; font-family: var(--font-h); font-size: clamp(1.8rem, 1.4rem + 1.4vw, 2.6rem); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* פרקים */
+.pj-sec { padding-block: clamp(3rem, 2rem + 4vw, 5rem); scroll-margin-block-start: 4rem; }
+.pj-sec-alt { background: var(--bg-raised); border-block: 1px solid var(--line); }
+.pj-h2 { font-family: var(--font-h); font-size: var(--fs-2xl); font-weight: 800; line-height: 1.2; letter-spacing: -.01em; }
+.pj-intro { margin-block: var(--sp-2) var(--sp-6); max-inline-size: 62ch; color: var(--ink-2); }
+.pj-code { display: inline-block; margin-inline-start: var(--sp-2); padding: .05rem .5rem; border-radius: var(--r-pill); border: 1px solid var(--line-strong); font-family: var(--mono); font-size: var(--fs-xs); font-weight: 500; color: var(--muted); vertical-align: .1em; unicode-bidi: isolate; }
+
+.pj-tags { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0; list-style: none; }
+.pj-tags li { padding: .3rem .8rem; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--bg-solid); font-size: var(--fs-sm); font-weight: 500; }
+.pj-tags-lg li { padding: .45rem 1rem; }
+
+/* ארבע השכבות: כרטיס לכל שכבה, עם קו שמחבר ביניהן */
+.pj-layers { display: grid; gap: var(--sp-4); padding: 0; list-style: none; counter-reset: none; }
+.pj-layer { position: relative; display: grid; grid-template-columns: minmax(10rem, 14rem) 1fr; align-items: start; gap: var(--sp-2) var(--sp-6); padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-solid); }
+.pj-layer + .pj-layer::before { content: ""; position: absolute; inset-block-start: calc(var(--sp-4) * -1 - 1px); inset-inline-start: calc(var(--sp-5) + 1.05rem); inline-size: 2px; block-size: var(--sp-4); background: var(--gold); opacity: .6; }
+.pj-layer-head { display: flex; align-items: center; gap: var(--sp-3); grid-row: span 2; }
+.pj-layer-head h3 { font-family: var(--font-h); font-size: var(--fs-xl); font-weight: 700; }
+.pj-layer-n, .pj-step-n { display: inline-grid; place-items: center; inline-size: 2.2rem; block-size: 2.2rem; flex: none; border-radius: 50%; background: var(--btn-bg); color: var(--btn-ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+.pj-layer p { color: var(--ink-2); max-inline-size: 60ch; }
+
+/* התהליכים לפי תחום */
+.pj-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+.pj-group { padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-solid); }
+.pj-group h3 { padding-block-end: var(--sp-3); margin-block-end: var(--sp-2); border-block-end: 1px solid var(--line); font-family: var(--font-h); font-size: var(--fs-lg); font-weight: 700; color: var(--gold-ink); }
+.pj-flows { display: grid; gap: 0; padding: 0; list-style: none; }
+.pj-flows li { padding-block: var(--sp-3); }
+.pj-flows li + li { border-block-start: 1px dashed var(--line); }
+.pj-flow-name { font-weight: 700; }
+.pj-flows li p + p { margin-block-start: var(--sp-1); font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.7; }
+
+/* AI מול קוד */
+.pj-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+.pj-card { padding: var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-solid); }
+.pj-card h3 { display: flex; align-items: center; gap: var(--sp-2); margin-block-end: var(--sp-4); font-family: var(--font-h); font-size: var(--fs-xl); font-weight: 700; }
+.pj-card h3 svg { inline-size: 1.5rem; block-size: 1.5rem; color: var(--gold-ink); }
+.pj-list { display: grid; gap: var(--sp-3); padding: 0; list-style: none; }
+.pj-list li { position: relative; padding-inline-start: 1.25rem; color: var(--ink-2); }
+.pj-list li::before { content: ""; position: absolute; inset-inline-start: 0; inset-block-start: .7em; inline-size: .45rem; block-size: .45rem; border-radius: 50%; background: var(--gold); }
+
+/* מסלול שאלה */
+.pj-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4); padding: 0; list-style: none; }
+.pj-steps li { position: relative; display: grid; align-content: start; gap: var(--sp-2); padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-solid); }
+.pj-steps h3 { font-family: var(--font-h); font-size: var(--fs-lg); font-weight: 700; }
+.pj-steps p { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.7; }
+.pj-steps li:last-child { border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); }
+
+/* למה: לפני ועם המערכת */
+.pj-why { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); padding: 0; list-style: none; }
+.pj-why li { display: grid; align-content: start; gap: var(--sp-3); padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-solid); }
+.pj-why h3 { font-family: var(--font-h); font-size: var(--fs-lg); font-weight: 700; color: var(--gold-ink); }
+.pj-why p { color: var(--ink-2); line-height: 1.7; }
+.pj-why p + p { padding-block-start: var(--sp-3); border-block-start: 1px dashed var(--line); }
+.pj-k { display: block; margin-block-end: var(--sp-1); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+.pj-k-after { color: var(--ok); }
+
+/* עקרונות וטכנולוגיות */
+.pj-two { display: grid; grid-template-columns: 1.3fr 1fr; gap: clamp(2rem, 1rem + 4vw, 4rem); }
+.pj-two .pj-h2 { margin-block-end: var(--sp-5); }
+.pj-checks { display: grid; gap: var(--sp-4); padding: 0; list-style: none; }
+.pj-checks li { display: grid; grid-template-columns: 1.5rem 1fr; gap: var(--sp-3); color: var(--ink-2); }
+.pj-checks svg { inline-size: 1.25rem; block-size: 1.25rem; margin-block-start: .2em; color: var(--ok); }
+
+/* כניסה להדגמה */
+.pj-demo { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-6); padding: var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--bg-solid); }
+.pj-demo p { margin-block-start: var(--sp-3); max-inline-size: 62ch; color: var(--ink-2); }
+.pj-demo-links { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.pj-demo-links .btn { min-block-size: 2.75rem; }
+
+.pj-foot { padding-block: var(--sp-6) calc(var(--sp-8) + env(safe-area-inset-bottom)); border-block-start: 1px solid var(--line); font-size: var(--fs-sm); color: var(--muted); }
+.pj-foot p + p { margin-block-start: var(--sp-1); }
+
+/* טאבלט */
+@media (max-width: 60rem) {
+  .pj-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pj-two { grid-template-columns: 1fr; }
+}
+/* טלפון */
+@media (max-width: 47.99rem) {
+  .pj-groups, .pj-split { grid-template-columns: 1fr; }
+  .pj-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pj-figs > div + div { border-inline-start: 0; }
+  .pj-figs > div:nth-child(even) { border-inline-start: 1px solid var(--line); }
+  .pj-figs > div:nth-child(n+3) { border-block-start: 1px solid var(--line); }
+  .pj-layer { grid-template-columns: 1fr; padding: var(--sp-4); }
+  .pj-layer-head { grid-row: auto; }
+  .pj-layer + .pj-layer::before { inset-inline-start: calc(var(--sp-4) + 1.05rem); }
+  .pj-demo { grid-template-columns: 1fr; padding: var(--sp-5); }
+  .pj-card, .pj-group, .pj-why li { padding: var(--sp-4); }
+  .pj-why { grid-template-columns: 1fr; }
+}
+@media (max-width: 30rem) {
+  .pj-brand-name { display: none; }
+  .pj-nav a { padding-inline: var(--sp-3); }
+  .pj-steps { grid-template-columns: 1fr; }
+}
+
+@media print {
+  .pj-bar, .a11y-fab, .a11y-panel, .skip, .pj-actions, .pj-demo-links, .pj-toc { display: none !important; }
+  .pj-page { background: #fff; color: #000; }
+  .pj-hero::before { display: none; }
+  .pj-sec { padding-block: 1.25rem; break-inside: avoid; }
+  .pj-sec-alt { background: none; }
+}

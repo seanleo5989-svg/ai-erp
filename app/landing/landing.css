@@ -1,220 +1,89 @@
-/* AI-ERP · עמוד הפרויקט (מצב Persuade): כותרת, שלוש שכבות זכוכית, ספר המצב */
+/* Shon Electronics · דף הכניסה: לוגו עם פתיחה קצרה של ברקים, שם המותג, ושלוש דלתות (מערכת CRM, החנות ופרטי הפרויקט).
+   הבמה תמיד כהה, כמו מסך פתיחה. לכן הצבעים מוגדרים כאן על ה-body, וגוברים על הבהיר/כהה של העמודים האחרים.
+   הסרטון (assets/intro/) מתנגן פעם אחת בכל ביקור, בלי קול, ויש לו "דלג". כשהתנועה כבויה: רק הלוגו. */
 
-.wrap { max-inline-size: 74rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2rem); }
+.gate-page {
+  color-scheme: dark;
+  --bg: #050506; --bg-solid: #111215; --bg-raised: #17181C;
+  --ink: #F5F5F7; --ink-2: #D3D5DA; --muted: #AEB2BA;
+  --line: rgba(245, 245, 247, .12); --line-strong: rgba(245, 245, 247, .28);
+  --glass: rgba(24, 26, 33, .6); --glass-strong: rgba(17, 18, 23, .9); --glass-edge: rgba(255, 255, 255, .11); --glass-shine: rgba(255, 255, 255, .16);
+  --gold: #FFD23F; --gold-ink: #FFD866;
+  --btn-bg: #FFD23F; --btn-ink: #111215; --btn-bg-hover: #FFE173; --btn-edge: rgba(255, 255, 255, .18);
+  --focus: #FFD866;
+  min-block-size: 100dvh; display: grid; grid-template-rows: 1fr auto;
+  background: #050506; color: var(--ink);
+}
+:root[data-contrast="high"] .gate-page { --ink: #FFF; --ink-2: #F0EBE0; --muted: #F0EBE0; --line: #F0EBE0; --line-strong: #FFF; --bg-solid: #0A0A0A; background: #000; }
+/* בדף הזה אין בחירת בהיר/כהה: הוא תמיד כהה */
+.gate-page .a11y-group:has(#g-theme) { display: none; }
 
-/* כותרת עליונה צפה */
-.site-header { position: sticky; inset-block-start: var(--sp-3); z-index: 50; padding-inline: clamp(.5rem, 3vw, 2rem); }
-.site-header .bar {
-  max-inline-size: 74rem; margin-inline: auto;
-  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
-  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); padding-inline-start: var(--sp-4);
-  border-radius: var(--r-pill);
+.gate {
+  position: relative; display: grid; place-items: center; overflow: hidden;
+  padding: clamp(2rem, 6vh, 4.5rem) 1.25rem 2rem;
 }
-.brand { display: flex; align-items: center; gap: var(--sp-3); text-decoration: none; min-inline-size: 0; }
-.brand-mark { inline-size: 2.4rem; block-size: 2.4rem; flex: none; border-radius: .65rem; }
-.brand-text { display: grid; line-height: 1.2; min-inline-size: 0; }
-.brand-name { font-family: var(--font-h); font-weight: 600; font-size: var(--fs-md); letter-spacing: .01em; }
-.brand-sub { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.site-nav { display: flex; align-items: center; gap: var(--sp-2); }
-.site-nav a:not(.btn) {
-  padding: .55rem .9rem; border-radius: var(--r-pill); text-decoration: none; font-size: var(--fs-sm); font-weight: 500; color: var(--ink-2);
-  transition: color var(--t) var(--ease-out), background-color var(--t) var(--ease-out);
+/* אור זהוב עדין מאחורי הלוגו */
+.gate::before {
+  content: ""; position: absolute; inset: -20% -20% auto; block-size: 90%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 200, 50, .16), rgba(255, 200, 50, 0) 70%);
 }
-.site-nav a:not(.btn):hover { color: var(--ink); background: var(--idle-bg); }
-.theme-btn .moon { display: none; }
-.theme-btn[data-mode="light"] .sun { display: none; }
-.theme-btn[data-mode="light"] .moon { display: block; }
+:root[data-contrast="high"] .gate::before { display: none; }
 
-/* פתיחה */
-.hero {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr); align-items: center;
-  gap: clamp(2rem, 5vw, 4.5rem); padding-block: clamp(3rem, 9vw, 7rem) clamp(3rem, 8vw, 6rem);
-}
-.hero h1 { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: -.025em; max-inline-size: 15ch; }
-.hero h1 .accent { color: var(--gold-ink); font-weight: 500; }
-.lede { font-size: var(--fs-lg); color: var(--ink-2); max-inline-size: 54ch; margin-block: var(--sp-5) var(--sp-6); }
-.lede .ltr { font-weight: 600; color: var(--ink); }
-.cta { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.demo-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin-block-start: var(--sp-4); max-inline-size: 54ch; font-size: var(--fs-sm); color: var(--ink-2); }
-.proofline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin-block-start: var(--sp-6); font-size: var(--fs-sm); color: var(--muted); }
-.proofline strong { color: var(--ink); font-weight: 600; }
-.proofline .sep { inline-size: 1px; block-size: 1em; background: var(--line-strong); }
-@media (max-width: 40rem) { .proofline { display: grid; gap: var(--sp-1); } .proofline .sep { display: none; } }
+.gate-inner { position: relative; display: grid; justify-items: center; gap: var(--sp-4); max-inline-size: 46rem; text-align: center; }
 
-/* שלוש שכבות זכוכית */
-.stack { position: relative; display: grid; padding-block: var(--sp-4); isolation: isolate; }
-/* מקור האור שהזכוכית שוברת: בלעדיו אין מה לטשטש */
-.stack::before, .stack::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; pointer-events: none; }
-.stack::before {
-  inset: 6% 14% 22% 4%;
-  background: radial-gradient(closest-side, var(--glow-a), transparent 72%);
-  filter: blur(18px);
+/* הלוגו: הסרטון ריבועי, והלוגו בתוכו תופס 46.3% מהרוחב. התמונה הסטטית באותו גודל ובאותו מקום,
+   כך שבסוף הסרטון הלוגו נשאר בדיוק איפה שהיה */
+.gate-logo { --box: clamp(15rem, 62vw, 24rem); position: relative; inline-size: var(--box); block-size: var(--box); display: grid; place-items: center; margin-block-end: calc(var(--box) * -.12); }
+.gate-mark { inline-size: 46.3%; block-size: auto; filter: drop-shadow(0 18px 40px rgba(255, 196, 40, .22)); }
+.gate-video {
+  position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 50%;
+  -webkit-mask-image: radial-gradient(circle, #000 52%, transparent 70%); mask-image: radial-gradient(circle, #000 52%, transparent 70%);
+  opacity: 1; transition: opacity 600ms var(--ease-out);
+  /* הרקע של הסרטון שחור: ב-screen השחור לא מכסה את האור הזהוב שמאחור, ונשארים רק הלוגו והברקים */
+  mix-blend-mode: screen;
 }
-.stack::after {
-  inline-size: 46%; aspect-ratio: 1; inset-block-end: 4%; inset-inline-end: 2%;
-  background: radial-gradient(closest-side, var(--glow-b), transparent 70%);
-  filter: blur(10px);
+.gate-logo.is-playing .gate-mark { opacity: 0; }
+.gate-logo.is-done .gate-video { opacity: 0; }
+.gate-mark { transition: opacity 600ms var(--ease-out); }
+.gate-skip {
+  /* בפינה העליונה, מחוץ ללוגו: לא מסתיר את הפתיחה ולא נשבר לשתי שורות */
+  position: fixed; z-index: 5; inset-block-start: max(1rem, env(safe-area-inset-top)); inset-inline-end: 1rem;
+  min-block-size: 2.75rem; padding: .4rem 1.1rem; border-radius: var(--r-pill); white-space: nowrap;
+  border: 1px solid var(--line-strong); background: rgba(10, 10, 12, .72); color: var(--ink);
+  font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
 }
-:root[data-contrast="high"] .stack::before, :root[data-contrast="high"] .stack::after { display: none; }
-.pane {
-  position: relative; inline-size: 80%;
-  padding: 1.1rem var(--sp-5); border-radius: var(--r-xl);
-  display: flex; flex-direction: column; gap: var(--sp-3); overflow: hidden;
-  box-shadow: inset 0 1px 0 var(--glass-shine), var(--shadow-2);
-  transform: perspective(1600px) rotateY(-9deg) rotateX(4deg);
-  animation: pane-in var(--t-slow) var(--ease-out) backwards;
-}
-.pane-app   { z-index: 3; }
-.pane-logic { z-index: 2; margin-block-start: -.75rem; margin-inline-start: 10%; animation-delay: 110ms; }
-.pane-data  { z-index: 1; margin-block-start: -.75rem; margin-inline-start: 20%; animation-delay: 220ms; }
-@keyframes pane-in {
-  from { opacity: 0; transform: perspective(1600px) rotateY(-9deg) rotateX(4deg) translateY(2.5rem) scale(.97); }
-}
-.pane-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
-.pane-title { font-family: var(--font-h); font-weight: 600; font-size: var(--fs-md); }
-.pane-tool { font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); direction: ltr; unicode-bidi: isolate; }
-.pane-rows { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
-.pane-rows li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); min-inline-size: 0; }
-.pane-rows .who { display: flex; gap: var(--sp-2); min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pane-rows .who span { color: var(--muted); }
-.pane-note { font-size: var(--fs-xs); color: var(--muted); margin-block-start: auto; }
-.flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.flow .arrow { color: var(--gold); inline-size: 1rem; block-size: 1rem; }
-.flow .break { flex-basis: 100%; block-size: 0; }
-.tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: var(--sp-2); }
-.tables div { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); border: 1px solid var(--line); display: grid; gap: 0; }
-.tables b { font-family: var(--mono); font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold-ink); }
-.tables span { font-size: var(--fs-xs); color: var(--muted); direction: ltr; text-align: end; unicode-bidi: isolate; }
-.tag-demo { font-size: var(--fs-xs); color: var(--gold-ink); border: 1px dashed var(--gold); border-radius: var(--r-pill); padding: 0 .6em; white-space: nowrap; }
+.gate-skip:hover { border-color: var(--gold); }
+.gate-skip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* ספר המצב */
-.section { padding-block: clamp(3.5rem, 9vw, 6.5rem); }
-.section-head { display: grid; gap: var(--sp-3); margin-block-end: var(--sp-6); }
-.section-head h2 { font-size: var(--fs-2xl); font-weight: 600; }
-.section-head p { color: var(--ink-2); max-inline-size: 62ch; }
-.legend { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); margin: 0 0 var(--sp-6); padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--ink-2); }
-.legend li { display: flex; align-items: center; gap: var(--sp-2); }
-.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: var(--sp-5); }
-.stage { padding: var(--sp-5) var(--sp-5) var(--sp-3); }
-.stage h3 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-lg); font-weight: 600; margin-block-end: var(--sp-2); }
-.stage h3 small { font-family: var(--font); font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
-.wf-list { margin: 0; padding: 0; list-style: none; }
-.wf {
-  display: grid; grid-template-columns: 4.25rem minmax(0, 1fr) auto; grid-template-areas: "code name chip" "code detail chip";
-  column-gap: var(--sp-3); align-items: center; padding-block: var(--sp-3); border-block-start: 1px solid var(--line);
-}
-.wf:first-child { border-block-start: 0; }
-.wf-code { grid-area: code; font-family: var(--mono); font-weight: 600; color: var(--gold-ink); direction: ltr; unicode-bidi: isolate; text-align: start; align-self: start; padding-block-start: .1rem; }
-.wf-name { grid-area: name; font-weight: 600; }
-.wf-detail { grid-area: detail; font-size: var(--fs-sm); color: var(--muted); }
-.wf .chip { grid-area: chip; }
-.ledger-foot {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-6);
-  margin-block-start: var(--sp-5); padding: var(--sp-4) var(--sp-5); border-radius: var(--r-lg); font-size: var(--fs-sm); color: var(--ink-2);
-}
-.ledger-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.empty-state { padding: var(--sp-6); text-align: center; color: var(--ink-2); }
-.empty-state code { color: var(--gold-ink); }
+.gate-title { display: grid; justify-items: center; gap: .35rem; line-height: 1; font-family: var(--font-h); }
+.gate-name { font-size: clamp(2.6rem, 1.6rem + 5vw, 4.6rem); font-weight: 800; letter-spacing: .14em; margin-inline-end: -.14em; }
+.gate-sub { font-size: clamp(.85rem, .7rem + .6vw, 1.05rem); font-weight: 600; letter-spacing: .62em; margin-inline-end: -.62em; color: var(--ink-2); }
+.gate-line { max-inline-size: 32rem; font-size: var(--fs-md); color: var(--muted); }
 
-/* כותרת תחתונה */
-.site-foot { padding-block: var(--sp-8) var(--sp-10); font-size: var(--fs-sm); color: var(--muted); border-block-start: 1px solid var(--line); }
-.site-foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); }
+.gate-doors { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3); margin-block-start: var(--sp-3); }
+.gate-doors:focus { outline: none; }
+.gate-door { min-block-size: 3.25rem; min-inline-size: 11.5rem; padding: .85rem 1.5rem; font-size: var(--fs-md); }
+.gate-door svg { inline-size: 1.25rem; block-size: 1.25rem; }
+.gate-page .btn-ghost { color: var(--ink); border-color: var(--line-strong); background: rgba(255, 255, 255, .03); }
+.gate-page .btn-ghost:hover { border-color: var(--gold); }
 
-/* מסכים צרים */
-@media (max-width: 62rem) {
-  .hero { grid-template-columns: minmax(0, 1fr); }
-  .stack { max-inline-size: 36rem; inline-size: 100%; margin-inline: auto; }
-}
-@media (max-width: 40rem) {
-  .site-nav .nav-link { display: none; }
-  .brand-sub { display: none; }
-  .stack { gap: var(--sp-3); }
-  .pane { inline-size: 100%; margin: 0 !important; transform: none; animation-name: pane-in-flat; }
-  @keyframes pane-in-flat { from { opacity: 0; transform: translateY(1.5rem); } }
-  .wf { grid-template-columns: 3.75rem minmax(0, 1fr); grid-template-areas: "code name" "code detail" "code chip"; row-gap: var(--sp-1); }
-  .wf .chip { justify-self: start; margin-block-start: var(--sp-1); }
-}
-:root[data-text="3"] .pane, :root[data-text="4"] .pane { inline-size: 100%; margin: 0; transform: none; }
-:root[data-text="3"] .stack, :root[data-text="4"] .stack { gap: var(--sp-3); }
-
-/* החזית: חנות ומערכת צוות */
-.front-steps { margin: 0 0 var(--sp-6); padding: 0; list-style: none; counter-reset: step; display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
-.front-steps li { counter-increment: step; position: relative; padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-4); padding-inline-start: 3.2rem; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--bg-solid); color: var(--ink-2); }
-.front-steps li::before { content: counter(step); position: absolute; inset-inline-start: var(--sp-4); inset-block-start: var(--sp-4); inline-size: 1.7rem; block-size: 1.7rem; display: grid; place-items: center; border-radius: 50%; background: var(--btn-bg); color: var(--btn-ink); font-weight: 700; font-size: var(--fs-sm); }
-.front-steps strong { color: var(--ink); display: block; margin-block-end: .2rem; }
-#front .cta { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.front-note { margin-block-start: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
-
-/* ---------- שתי הדלתות: מערכת הצוות קודם, אחריה החנות ---------- */
-.doors { display: grid; gap: var(--sp-4); margin-block-end: var(--sp-8); }
-@media (min-width: 48rem) { .doors { grid-template-columns: 1.15fr 1fr; } }
-.door {
-  position: relative; display: grid; gap: var(--sp-3); align-content: start;
-  padding: clamp(1.4rem, 1rem + 2vw, 2.25rem); border-radius: var(--r-xl);
-  border: 1px solid var(--line); background: var(--bg-solid); color: var(--ink); text-decoration: none;
-  box-shadow: var(--shadow-1);
-  transition: transform var(--t) var(--ease-out), box-shadow var(--t) var(--ease-out), border-color var(--t) var(--ease-out);
-}
-.door:hover { transform: translateY(-4px); box-shadow: var(--shadow-2); border-color: var(--line-strong); }
-.door:active { transform: translateY(-1px); }
-.door-kicker { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; color: var(--gold-ink); }
-.door-title { font-family: var(--font-h); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.02em; line-height: var(--lh-tight); }
-.door-text { color: var(--ink-2); max-inline-size: 46ch; }
-.door-go { display: inline-flex; align-items: center; gap: var(--sp-2); margin-block-start: var(--sp-2); font-weight: 700; }
-.door-go svg { inline-size: 1.15em; block-size: 1.15em; transition: transform var(--t) var(--ease-out); }
-.door:hover .door-go svg { transform: translateX(-4px); } /* החץ מצביע שמאלה, קדימה בעברית */
-/* הדלת לצוות: אריח כהה גם בתצוגה הבהירה, כמו ויטרינות המוצר. הפוקוס נשאר בצבע של הדף, כי הוא מצויר מחוץ לאריח */
-.door-crm {
-  --ink: #F5F5F7; --ink-2: #D3D5DA; --gold-ink: #FFD866; --line: rgba(245, 245, 247, .12); --line-strong: rgba(245, 245, 247, .26);
-  background: radial-gradient(90% 120% at 0% 0%, rgba(255, 210, 63, .14), transparent 60%), #111215; border-color: #111215;
-}
-.door-crm .door-go { color: #FFD866; }
-:root:not([data-theme="light"]) .door-crm { border-color: rgba(255, 210, 63, .35); }
-.door-store .door-go { color: var(--gold-ink); }
-:root[data-contrast="high"] .door { box-shadow: none; border-width: 2px; }
-:root[data-contrast="high"] .door-crm { background: #000; border-color: var(--ink); }
-
-.nw { white-space: nowrap; } /* "ה-AI" לא נשבר בין שורות */
-.sub-title { font-size: var(--fs-xl); font-weight: 700; margin-block-end: var(--sp-4); }
-
-/* ---------- מי עושה מה ---------- */
-.roles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
-.role {
-  display: grid; gap: var(--sp-2); align-content: start; padding: var(--sp-5);
-  border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--bg-solid);
-}
-.role h3 { font-size: var(--fs-lg); font-weight: 700; }
-.role p { color: var(--ink-2); font-size: var(--fs-sm); }
-.role .role-auto { margin-block-start: auto; padding-block-start: var(--sp-3); border-block-start: 1px dashed var(--line-strong); color: var(--muted); font-size: var(--fs-xs); }
-.role:last-child { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
-
-/* ---------- סולם השירות: בוט, קוד, נציג, מנהל ---------- */
-.ladder { list-style: none; margin: 0 0 var(--sp-6); padding: 0; counter-reset: rung; display: grid; gap: var(--sp-3); }
-.ladder li {
-  counter-increment: rung; position: relative; display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); column-gap: var(--sp-4); row-gap: .15rem;
-  padding: var(--sp-4) var(--sp-5); border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--bg-solid);
-}
-.ladder li::before {
-  content: counter(rung); grid-row: 1 / span 2; align-self: start;
-  display: grid; place-items: center; inline-size: 2.4rem; block-size: 2.4rem; border-radius: 50%;
-  border: 1px solid var(--line-strong); font-family: var(--font-h); font-weight: 700; color: var(--ink);
-}
-.ladder li:not(:last-child)::after { /* קו מדרגה בין השלבים */
-  content: ""; position: absolute; inset-inline-start: calc(var(--sp-5) + 1.2rem - 1px); inset-block-start: calc(var(--sp-4) + 2.4rem);
-  inline-size: 2px; block-size: calc(100% - 2.4rem - var(--sp-4) + var(--sp-3)); background: var(--line-strong);
-}
-.ladder li:last-child::before { background: var(--btn-bg); color: var(--btn-ink); border-color: var(--btn-edge); }
-.ladder-who { font-weight: 700; }
-.ladder-what { color: var(--ink-2); font-size: var(--fs-sm); }
-.doors-status { margin-block-end: 0; }
-@media (min-width: 62rem) {
-  .ladder { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .ladder li { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); padding: var(--sp-5); }
-  .ladder li::before { grid-row: auto; }
-  .ladder li:not(:last-child)::after { inset-block-start: calc(var(--sp-5) + 1.2rem - 1px); inset-inline-start: calc(var(--sp-5) + 2.4rem + var(--sp-2)); inline-size: calc(100% - 2.4rem - var(--sp-2)); block-size: 2px; }
+/* הכותרת והכפתורים עולים בעדינות אחרי שהלוגו התחיל */
+.gate-title, .gate-line, .gate-doors { animation: gate-in 900ms var(--ease-out) both; }
+.gate-line { animation-delay: 120ms; }
+.gate-doors { animation-delay: 240ms; }
+@keyframes gate-in { from { opacity: 0; transform: translateY(10px); } }
+:root[data-motion="off"] .gate-title, :root[data-motion="off"] .gate-line, :root[data-motion="off"] .gate-doors { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="on"]) .gate-title, :root:not([data-motion="on"]) .gate-line, :root:not([data-motion="on"]) .gate-doors { animation: none; }
 }
 
-/* ---------- בתצוגה הבהירה: פחות זוהר, יותר נייר ---------- */
-:root[data-theme="light"] .backdrop b { opacity: .03; }
-:root[data-theme="light"] .front-steps li { box-shadow: var(--shadow-1); }
-:root[data-theme="light"] .role, :root[data-theme="light"] .ladder li { box-shadow: 0 1px 2px rgba(60, 45, 20, .05); }
+.gate-foot { padding: var(--sp-4) 1.25rem calc(var(--sp-4) + env(safe-area-inset-bottom)); text-align: center; font-size: var(--fs-xs); color: var(--muted); }
+
+@media (max-width: 30rem) {
+  .gate-doors { inline-size: 100%; }
+  .gate-door { flex: 1 1 100%; }
+}
+@media print {
+  .gate-page { background: #fff; color: #000; }
+  .gate-video, .gate-skip, .gate::before { display: none !important; }
+}

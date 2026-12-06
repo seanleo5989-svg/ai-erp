@@ -113,7 +113,7 @@
       ['badsig', 'לשלוח עם חתימה שגויה'],
     ];
     const tester = el('details', { class: 'pp-tester' },
-      el('summary', {}, 'אפשרויות לבודק'),
+      el('summary', {}, 'אפשרויות בדיקה (סביבת הדגמה)'),
       el('fieldset', {},
         el('legend', {}, 'מה קורה עם הודעת השרת לחנות אחרי שבוחרים תוצאה?'),
         modes.map(([v, label], i) => el('label', { class: 'pp-opt', for: `mode-${v}` },
@@ -176,7 +176,7 @@
     if (outcome === 'success') {
       title = 'התשלום הצליח';
       if (!sent) {
-        text = 'הספק אישר את התשלום, אבל ההודעה לחנות לא נשלחה (בחירת הבודק). ההזמנה עדיין ממתינה לתשלום. כך בודקים התאמה: בלוח הבקרה, בפרטי ההזמנה, "בדיקת מצב מול ספק הסליקה".';
+        text = 'הספק אישר את התשלום, אבל ההודעה לחנות לא נשלחה (לפי אפשרויות הבדיקה). ההזמנה עדיין ממתינה לתשלום. כך בודקים התאמה: בלוח הבקרה, בפרטי ההזמנה, "בדיקת מצב מול ספק הסליקה".';
       } else if (first.code === 'paid') {
         kind = 'ok';
         text = 'החנות קיבלה את האישור החתום, סימנה את ההזמנה כשולמה והפיקה חשבונית.';
@@ -189,8 +189,9 @@
       title = outcome === 'declined' ? (s.method === 'card' ? 'הכרטיס נדחה' : 'התשלום נדחה') : 'הלקוח ביטל את התשלום';
       text = 'לא בוצע חיוב. ההזמנה שמורה וממתינה לתשלום, ואפשר לנסות שוב מהחנות.';
     }
-    const logBox = el('section', { class: 'pp-log', 'aria-labelledby': 'pp-log-title' },
-      el('h2', { id: 'pp-log-title' }, 'יומן הבדיקה'),
+    // הפרטים הטכניים (קוד HTTP, מזהה עסקה) מקופלים: הלקוח רואה רק את התוצאה ואת הכפתור חזרה לחנות
+    const logBox = el('details', { class: 'pp-log pp-tester' },
+      el('summary', {}, 'פרטים טכניים'),
       el('ol', {},
         el('li', {}, 'תוצאה אצל הספק: ', STATUS[s.status] || s.status, ' · ', ltr(s.providerRef, 'mono')),
         sent ? log.map((x) => el('li', {}, `${x.label}: `, ltr(`HTTP ${x.http}`, 'mono'), ' · ', SERVER[x.code] || x.code))

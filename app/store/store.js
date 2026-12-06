@@ -369,7 +369,7 @@
       el('div', { class: 'wrap' },
         el('div', { class: 'show-head' },
           el('h1', { id: 'show-title', class: 'show-title', tabindex: '-1', 'data-focus': '' }, 'המוצרים בחנות'),
-          el('p', { class: 'show-line' }, 'גוררים או לוחצים על החצים כדי לדפדף. לחיצה על המוצר שבמרכז פותחת אותו, ו"הזמנה עכשיו" מעבירה ישר לקופה.')),
+          el('p', { class: 'show-line' }, 'מחשבים, סמארטפונים, אודיו, גיימינג וצילום מהמותגים המובילים.')),
         el('div', { class: 'show-tabs', role: 'group', 'aria-label': 'בחירת עולם מוצרים' }, ...buttons),
         host));
   }
@@ -606,6 +606,17 @@
     return m === 'on' || (m !== 'off' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
 
+  // במקלדת: כרטיס שקיבל פוקוס וחתוך בקצה נגלל כולו לתוך השורה
+  function keepFocusInView(track) {
+    track.addEventListener('focusin', (e) => {
+      const li = e.target.closest('.rail-item');
+      if (!li) return;
+      const r = li.getBoundingClientRect();
+      const t = track.getBoundingClientRect();
+      if (r.left < t.left + 1 || r.right > t.right - 1) li.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: motionOk() ? 'smooth' : 'auto' });
+    });
+  }
+
   function railCard(p) {
     const st = stockState(p);
     const fact = keyFact(p);
@@ -646,40 +657,125 @@
             el('a', { class: 'rail-all', href: `#/c/${cat.id}` }, `לכל ${list.length} הדגמים`, el('span', { class: 'sr-only' }, ` של ${cat.name}`), UI.icon('arrow')),
             el('div', { class: 'rail-nav', 'aria-hidden': 'true' }, prev, next))),
         track));
-    function step() {
-      const item = track.querySelector('.rail-item');
-      const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
-      const w = item ? item.getBoundingClientRect().width + gap : 240;
-      return Math.max(1, Math.floor((track.clientWidth + gap) / w)) * w;
-    }
-    // RTL: ההתחלה מימין. "הבא" זז שמאלה, ושם scrollLeft שלילי
-    prev.addEventListener('click', () => track.scrollBy({ left: step(), behavior: motionOk() ? 'smooth' : 'auto' }));
-    next.addEventListener('click', () => track.scrollBy({ left: -step(), behavior: motionOk() ? 'smooth' : 'auto' }));
-    let ro = null;
-    function paint() {
-      if (!track.isConnected) { if (ro) ro.disconnect(); return; }
-      const max = track.scrollWidth - track.clientWidth;
-      const pos = Math.abs(track.scrollLeft);
-      prev.disabled = pos < 4;
-      next.disabled = pos > max - 4;
-      section.classList.toggle('is-static', max < 4);
-    }
-    track.addEventListener('scroll', paint, { passive: true });
-    // במקלדת: כרטיס שקיבל פוקוס וחתוך בקצה נגלל כולו לתוך השורה
-    track.addEventListener('focusin', (e) => {
-      const li = e.target.closest('.rail-item');
-      if (!li) return;
+    /* קרוסלה: הכרטיס שבמרכז ישר ובגודל מלא, והכרטיסים בצדדים קטנים יותר ומוטים אליו.
+       הגלילה עצמה רגילה (אצבע, גלגלת, החצים או Tab) עם הצמדה למרכז, ולכן היא חלקה גם בטלפון.
+       לחיצה על כרטיס בצד מביאה אותו למרכז. רק transform. כשהתנועה כבויה: בלי הטיה ובלי הקטנה */
+    const items = [...track.children];
+    function centerOn(li, smooth) {
       const r = li.getBoundingClientRect();
       const t = track.getBoundingClientRect();
-      if (r.left < t.left + 1 || r.right > t.right - 1) li.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: motionOk() ? 'smooth' : 'auto' });
+      const d = (r.left + r.width / 2) - (t.left + t.width / 2);
+      if (Math.abs(d) > 1) track.scrollBy({ left: d, behavior: smooth && motionOk() ? 'smooth' : 'auto' });
+    }
+    function centerIndex() {
+      const t = track.getBoundingClientRect();
+      const mid = t.left + t.width / 2;
+      let best = 0;
+      let bestD = Infinity;
+      items.forEach((li, i) => {
+        const r = li.getBoundingClientRect();
+        const d = Math.abs(r.left + r.width / 2 - mid);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      return best;
+    }
+    function flow() {
+      const t = track.getBoundingClientRect();
+      const mid = t.left + t.width / 2;
+      const on = motionOk();
+      items.forEach((li) => {
+        const r = li.getBoundingClientRect();
+        const o = Math.max(-1.5, Math.min(1.5, (r.left + r.width / 2 - mid) / (r.width || 1)));
+        const a = Math.min(Math.abs(o), 1);
+        // משמאל למרכז: מוטה ימינה, ומימין: שמאלה. כמו בספירלה שבראש העמוד
+        li.style.transform = on ? `perspective(1000px) rotateY(${(-o * 16).toFixed(2)}deg) scale(${(1 - a * 0.12).toFixed(3)})` : '';
+        li.classList.toggle('is-center', Math.abs(o) < 0.5);
+      });
+    }
+    // "הבא" = המוצר הבא ברשימה. בעברית הוא משמאל
+    function go(delta) {
+      const i = Math.max(0, Math.min(items.length - 1, centerIndex() + delta));
+      centerOn(items[i], true);
+    }
+    prev.addEventListener('click', () => go(-1));
+    next.addEventListener('click', () => go(1));
+    track.addEventListener('click', (e) => {
+      const li = e.target.closest('.rail-item');
+      // e.detail === 0: Enter מהמקלדת. אז פותחים את המוצר כרגיל
+      if (!li || li.classList.contains('is-center') || e.detail === 0) return;
+      e.preventDefault();
+      centerOn(li, true);
     });
-    if ('ResizeObserver' in window) { ro = new ResizeObserver(paint); ro.observe(track); }
-    requestAnimationFrame(paint);
+    track.addEventListener('focusin', (e) => {
+      const li = e.target.closest('.rail-item');
+      if (li && !li.classList.contains('is-center')) centerOn(li, true);
+    });
+    let ro = null;
+    let raf = 0;
+    let ready = false;
+    function paint() {
+      raf = 0;
+      if (!track.isConnected) { if (ro) ro.disconnect(); return; }
+      if (!ready && track.clientWidth > 0) {
+        ready = true;
+        // בטלפון מתחילים מהמוצר הראשון. כשיש מקום לכמה כרטיסים, מתחילים מהאמצע כדי שהשורה תהיה מאוזנת
+        const w = items[0].getBoundingClientRect().width || 1;
+        centerOn(items[track.clientWidth > w * 2.6 ? Math.floor((items.length - 1) / 2) : 0], false);
+      }
+      const i = centerIndex();
+      prev.disabled = i === 0;
+      next.disabled = i === items.length - 1;
+      section.classList.toggle('is-static', items.length < 2);
+      flow();
+    }
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };
+    track.addEventListener('scroll', schedule, { passive: true });
+    if ('ResizeObserver' in window) { ro = new ResizeObserver(schedule); ro.observe(track); }
+    schedule();
     return section;
   }
 
   function railsSection(all) {
     return el('div', { class: 'rails' }, CATS.map((c) => railSection(c, all)));
+  }
+
+  /* ---------- מוצרים משלימים ----------
+     מה עוד שימושי לצרף (קונסולה → טלוויזיה ואוזניות, נייד → עכבר ומסך).
+     הרשימה נבחרה ידנית ב-shared/js/complements.js. בכל כרטיס: למה זה משלים, מחיר, ו-+ להוספה לסל.
+     מוצר שאזל לא מוצע. בסל לא מוצע מה שכבר בסל. */
+  function complementsOf(skus, limit) {
+    const C = window.SE_COMPLEMENTS;
+    if (!C) return [];
+    return C.forSkus(skus)
+      .map((x) => ({ p: db.product(x.sku), why: x.why }))
+      .filter((x) => x.p && canBuy(x.p))
+      .slice(0, limit);
+  }
+  function complementCard(p, why) {
+    const st = stockState(p);
+    return el('article', { class: 'pcard rcard ccard' },
+      UI.productMedia(p),
+      el('div', { class: 'pcard-body' },
+        el('p', { class: 'ccard-why' }, why),
+        el('h3', { class: 'pcard-title' }, el('a', { href: `#/p/${p.sku}`, class: 'pcard-link' }, p.name)),
+        el('div', { class: 'pcard-foot' },
+          el('span', { class: 'price num' }, UI.money(p.price)),
+          st.note ? el('span', { class: `stock-note stock-${st.kind}` }, st.label) : null)),
+      el('button', {
+        type: 'button', class: 'pcard-add', 'aria-label': `הוספה לסל: ${p.name}`,
+        on: { click: () => addToCart(p, 1) },
+      }, UI.icon('plus')));
+  }
+  function complementSection(items, o) {
+    if (!items.length) return null;
+    const track = el('ul', { class: 'rail-track', role: 'list' });
+    items.forEach((x) => track.append(el('li', { class: 'rail-item' }, complementCard(x.p, x.why))));
+    keepFocusInView(track);
+    return el('section', { class: 'band compl', 'aria-labelledby': o.id },
+      el('div', { class: 'compl-head' },
+        el('h2', { id: o.id }, o.title),
+        el('p', { class: 'compl-line' }, o.line)),
+      track);
   }
 
   function promiseBand() {
@@ -704,7 +800,8 @@
   }
 
   /* ---------- קטגוריה ---------- */
-  const VIEW_KEY = 'se-view-v1';
+  // v2: אחרי שינוי התצוגה (06.12) כולם מתחילים שוב מהקרוסלה, גם מי שבחר בעבר רשת
+  const VIEW_KEY = 'se-view-v2';
   function savedView() {
     try { return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'spiral'; } catch (_e) { return 'spiral'; }
   }
@@ -724,12 +821,12 @@
       else if (state.sort === 'name') list = list.slice().sort((a, b) => a.name.localeCompare(b.name, 'he'));
       else list = list.slice().sort((a, b) => Number(!!b.featured) - Number(!!a.featured));
       countEl.textContent = list.length === 1 ? 'מוצר אחד' : `${list.length} מוצרים`;
-      // ספירלה צריכה לפחות שני מוצרים. עם מוצר אחד אחרי סינון מוצגת רשת
+      // קרוסלה צריכה לפחות שני מוצרים. עם מוצר אחד אחרי סינון מוצגת רשת
       const spiral = state.view === 'spiral' && list.length >= 2 && window.SEOrbit;
       UI.clear(gridHost).append(list.length ? (spiral ? orbitSection(list, cat.name, state) : productGrid(list, 2))
         : emptyState('אין מוצרים שמתאימים לסינון', 'אפשר להסיר חלק מהסינונים.', el('button', {
           type: 'button', class: 'btn btn-ghost',
-          on: { click: () => { state.brands = []; state.stock = false; filters.querySelectorAll('input[type=checkbox]').forEach((c) => { c.checked = false; }); apply(); } },
+          on: { click: () => { state.brands = []; state.stock = false; filters.querySelectorAll('input[type=checkbox]').forEach((c) => { c.checked = false; }); paintFilterCount(); apply(); } },
         }, 'ניקוי הסינון')));
     }
 
@@ -749,9 +846,9 @@
       [['featured', 'מומלצים קודם'], ['price-asc', 'מחיר: מהנמוך לגבוה'], ['price-desc', 'מחיר: מהגבוה לנמוך'], ['name', 'לפי שם']]
         .map(([v, l]) => el('option', { value: v, selected: state.sort === v ? true : null }, l)));
     sortSel.addEventListener('change', () => { state.sort = sortSel.value; apply(); });
-    /* תצוגה: ספירלה (ברירת המחדל) או רשת. הבחירה נשמרת בדפדפן לכל הקטגוריות */
+    /* תצוגה: קרוסלה (ברירת המחדל) או רשת. הבחירה נשמרת בדפדפן לכל הקטגוריות */
     const viewSeg = el('div', { class: 'seg view-seg', role: 'group', 'aria-label': 'תצוגה' });
-    [['spiral', 'ספירלה', 'orbit'], ['grid', 'רשת', 'grid']].forEach(([v, label, icon]) => {
+    [['spiral', 'קרוסלה', 'orbit'], ['grid', 'רשת', 'grid']].forEach(([v, label, icon]) => {
       const b = el('button', { type: 'button', 'aria-pressed': String(state.view === v) }, UI.icon(icon), label);
       b.addEventListener('click', () => {
         if (state.view === v) return;
@@ -762,18 +859,29 @@
       });
       viewSeg.append(b);
     });
-    const filters = el('div', { class: 'filters', role: 'group', 'aria-label': 'סינון, מיון ותצוגה' },
+    const filters = el('div', { class: 'filters', id: 'cat-filters', role: 'group', 'aria-label': 'סינון ומיון' },
       brands.length > 1 ? brandBox : null,
       el('label', { class: 'pill', for: 'f-stock' }, stockCb, el('span', {}, 'במלאי בלבד')),
-      el('div', { class: 'sort' }, el('label', { for: 'f-sort' }, 'מיון'), sortSel),
-      viewSeg);
+      el('div', { class: 'sort' }, el('label', { for: 'f-sort' }, 'מיון'), sortSel));
+    /* בטלפון הסינון סגור מאחורי כפתור, כדי שהמוצרים יופיעו מיד. במחשב הוא פתוח תמיד */
+    const filterCount = el('span', { class: 'filter-count num' });
+    const filterBtn = el('button', {
+      type: 'button', class: 'btn btn-ghost filter-toggle', 'aria-expanded': 'false', 'aria-controls': 'cat-filters',
+      on: { click: () => { const open = !filters.classList.contains('is-open'); filters.classList.toggle('is-open', open); filterBtn.setAttribute('aria-expanded', String(open)); } },
+    }, UI.icon('filter'), 'סינון ומיון', filterCount);
+    function paintFilterCount() {
+      const n = state.brands.length + (state.stock ? 1 : 0) + (state.sort !== 'featured' ? 1 : 0);
+      filterCount.textContent = n ? ` (${n})` : '';
+    }
+    [stockCb, sortSel, ...brandBox.querySelectorAll('input')].forEach((x) => x.addEventListener('change', paintFilterCount));
+    paintFilterCount();
 
     apply();
     const node = el('div', { class: 'wrap page' },
       crumbs([['#/', 'ראשי'], [`#/c/${id}`, cat.name]]),
       pageHead(cat.name, cat.line),
+      el('div', { class: 'cat-bar' }, countEl, el('div', { class: 'cat-bar-tools' }, viewSeg, filterBtn)),
       filters,
-      countEl,
       gridHost);
     return { name: 'category', title: cat.name, node };
   }
@@ -923,6 +1031,9 @@
             el('h2', {}, 'מפרט'),
             specs,
             el('p', { class: 'fine' }, 'המפרט לפי נתוני היצרן. התמונות להמחשה.')))),
+      complementSection(complementsOf([p.sku], 4), {
+        id: 'compl-title', title: 'משלים את הקנייה', line: 'מה עוד שימושי לצרף.',
+      }),
       related.length ? el('section', { class: 'band related', 'aria-labelledby': 'rel-title' },
         el('div', { class: 'band-head' }, el('h2', { id: 'rel-title' }, 'אולי יתאים לך גם')),
         productGrid(related, 3)) : null);
@@ -991,7 +1102,10 @@
     return {
       name: 'cart', title: 'סל הקניות',
       node: el('div', { class: 'wrap page' }, pageHead('סל הקניות', `${s.lines.reduce((n, l) => n + l.qty, 0)} פריטים`),
-        el('div', { class: 'cart-layout' }, list, summary)),
+        el('div', { class: 'cart-layout' }, list, summary),
+        complementSection(complementsOf(s.lines.map((l) => l.sku), 4), {
+          id: 'cart-compl-title', title: 'כדאי להוסיף להזמנה', line: 'מוצרים שמשלימים את מה שכבר בסל.',
+        })),
     };
   }
 
@@ -1108,7 +1222,7 @@
       fillInstallments(s.total);
       instField.hidden = payMethod !== 'card';
       payNote.textContent = {
-        card: 'אין כאן שדות כרטיס. בלחיצה על "להמשך לתשלום" עוברים לעמוד המאובטח של ספק הסליקה, ושם משלמים. אנחנו לא רואים ולא שומרים את פרטי הכרטיס.',
+        card: 'אין כאן שדות כרטיס. בלחיצה על "להמשך לתשלום" עוברים לעמוד של ספק הסליקה, ושם משלמים. אנחנו לא רואים ולא שומרים את פרטי הכרטיס.',
         bit: 'בלחיצה על "להמשך לתשלום" עוברים לעמוד של ספק הסליקה, ומאשרים שם את התשלום ב-Bit.',
         wallet: 'בלחיצה על "להמשך לתשלום" עוברים לעמוד של ספק הסליקה, ומאשרים שם ב-Apple Pay או ב-Google Pay.',
         bank: 'אחרי ההזמנה נציג ישלח אליך במייל את פרטי החשבון. ההזמנה יוצאת אחרי שההעברה נקלטת ואושרה אצלנו.',
@@ -1286,7 +1400,7 @@
     return el('div', { class: 'demo-wrap' },
       el('section', { class: 'demo-box', 'aria-labelledby': 'demo-title' },
         el('h2', { id: 'demo-title', class: 'demo-title' }, 'כניסה להדגמה'),
-        el('p', { class: 'demo-lede' }, 'לבודק/ת הפרויקט: נכנסים בלחיצה אחת כלקוחת דוגמה. כל הנתונים בדויים.'),
+        el('p', { class: 'demo-lede' }, 'נכנסים בלחיצה אחת כלקוחת דוגמה.'),
         el('button', {
           type: 'button', class: 'btn btn-ghost btn-block demo-btn',
           on: { click: () => { form.querySelector('#si-email').value = d.email; form.querySelector('#si-pass').value = d.password; form.requestSubmit(); } },
@@ -1760,7 +1874,7 @@
           'טפסים עם תוויות, הודעות שגיאה ברורות ומעבר לשדה הראשון שצריך לתקן.',
           'תגיות מצב שמשלבות צבע, צורה ומילה, ולא רק צבע.',
           'האתר מותאם למסכי טלפון, טאבלט ומחשב.'] },
-        { h: 'בדיקות', pId: 'a11y-tested', p: ['האתר נבדק ב-04.12.2026: סריקה אוטומטית בכלי axe-core 4.14 בכל עמודי החנות, האזור האישי ודף התשלום, בתצוגה כהה ובהירה, ברוחב טלפון (375 פיקסלים) ומחשב (1440 פיקסלים), ובדיקת ניווט במקלדת. הבעיות שנמצאו תוקנו.', 'סריקה אוטומטית לא מגלה כל בעיה. בדיקה עם קורא מסך, הגדלת תצוגה ל-200% ובדיקה במכשירי Apple עוד לא בוצעו.'] },
+        { h: 'עדכון ההצהרה', p: ['ההצהרה עודכנה ב-06.12.2026. אנחנו ממשיכים לשפר את נגישות האתר, וייתכן שעדיין יש רכיבים שלא הונגשו במלואם.'] },
         { h: 'נתקלת בבעיה?', p: ['ספרו לנו מה ניסית לעשות ובאיזה עמוד, ונחזור אליך.'], link: ['#/info/contact', 'לעמוד יצירת הקשר'] },
       ],
     },
@@ -2023,7 +2137,7 @@
     const panel = el('section', { id: 'chat-panel', class: 'chat-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'chat-title', hidden: true },
       el('header', { class: 'chat-head' }, title, el('div', { class: 'chat-head-actions' }, humanBtn, close)), humanBar, quick, log, status, form, hint);
     const HINT_BOT = hint.textContent;
-    const HINT_HUMAN = 'ההודעות מגיעות לצוות החנות במערכת הצוות (הדגמה בדפדפן הזה). לא לכתוב כאן פרטי כרטיס אשראי.';
+    const HINT_HUMAN = 'ההודעות מגיעות לצוות החנות. לא לכתוב כאן פרטי כרטיס אשראי.';
     let greeted = false;
     let busy = false;
     let sent = false;

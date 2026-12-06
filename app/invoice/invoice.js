@@ -14,7 +14,7 @@
   // פרטי העסק: הערכים מ-config/brand.json (D-14). כולם בדויים: מספר עוסק לדוגמה, דומיין .example שמור
   const BRAND = {
     name: 'Shon Electronics',
-    tagline: 'חנות אלקטרוניקה · עסק בדוי לפרויקט לימודי',
+    tagline: 'חנות אלקטרוניקה',
     businessNumber: '000000000',
     address: 'כתובת לדוגמה, ישראל',
     email: 'hello@shon-electronics.example',
@@ -82,7 +82,7 @@
     const kv = (k, v) => el('div', { class: 'kv' }, el('dt', {}, k), el('dd', {}, v || '—'));
 
     const sheet = el('article', { class: 'sheet', 'aria-labelledby': 'doc-title' },
-      el('div', { class: 'watermark', 'aria-hidden': 'true' }, 'מסמך הדגמה'),
+      el('div', { class: 'watermark', 'aria-hidden': 'true', 'data-text': 'מסמך לדוגמה' }),
       el('header', { class: 'top' },
         el('div', { class: 'brand' },
           el('img', { src: '../assets/logo-mark.svg', alt: '', class: 'brand-mark', width: 44, height: 44 }),
@@ -94,7 +94,7 @@
         el('div', { class: 'doc-box' },
           el('h1', { id: 'doc-title', class: 'doc-title', tabindex: '-1' }, doc.type),
           el('p', { class: 'doc-number' }, 'מס׳ ', ltr(doc.number)),
-          el('p', { class: 'copy-label' }, 'מקור · הדמיה'))),
+          el('p', { class: 'copy-label' }, 'מקור'))),
       el('div', { class: 'bar', 'aria-hidden': 'true' }),
       el('div', { class: 'cols' },
         el('section', { class: 'card', 'aria-labelledby': 'to-title' },
@@ -111,7 +111,7 @@
             kv('תאריך הפקה', ltr(UI.date(doc.issuedAt))),
             kv('מספר הזמנה', ltr(order.id)),
             kv('מספר לקוח', ltr(customer.id || order.customerId)),
-            b2b && !credit ? kv('מספר הקצאה', 'לא הונפק (הדמיה)') : null,
+            b2b && !credit ? kv('מספר הקצאה', 'לא הונפק (מסמך לדוגמה)') : null,
             credit ? kv('מתייחס להזמנה', ltr(order.id)) : null))),
       el('table', { class: 'lines' },
         el('caption', { class: 'sr-only' }, 'פירוט השורות במסמך'),
@@ -150,13 +150,12 @@
               el('td', { class: 'amt' }, mon(total))))))
         : null,
       el('footer', { class: 'foot' },
-        el('span', {}, 'הופק במערכת AI-ERP · מסמך הדגמה לפרויקט לימודי, אינו מסמך מס'),
+        el('span', {}, 'הופק במערכת AI-ERP · מסמך לדוגמה, אינו מסמך מס'),
         el('span', {}, ltr(`${order.id} · ${doc.number}`))));
 
     const bar = el('nav', { class: 'toolbar', 'aria-label': 'פעולות על המסמך' },
       back,
-      el('button', { type: 'button', class: 'print-btn', on: { click: () => window.print() } }, 'הדפסה או שמירה כ-PDF'),
-      el('p', { class: 'toolbar-note' }, 'במערכת האמיתית n8n מפיק את אותו מסמך כקובץ PDF ושומר אותו ב-Drive (תהליך "תור הפקה").'));
+      el('button', { type: 'button', class: 'print-btn', on: { click: () => window.print() } }, 'הדפסה או שמירה כ-PDF'));
 
     UI.clear(host).append(bar, sheet);
     document.title = `${doc.type} ${doc.number} · ${order.id} · Shon Electronics`;

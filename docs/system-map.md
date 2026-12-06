@@ -157,7 +157,8 @@
 ```
 app/
   index.html        ← דף הנחיתה: שתי דלתות, "צוות" ו"לקוחות"
-  landing/          ← העיצוב והקוד של דף הנחיתה, ושכבת ההוכחות (proof.js)
+  landing/          ← העיצוב והקוד של מסך הפתיחה (הלוגו, הסרטון והדלתות)
+  project/          ← פרטי הפרויקט: עמוד אחד למרצה ולבודקים
   store/            ← החנות: index.html, store.css, store.js, orbit-core.js
   crm/              ← מערכת הצוות: index.html, crm.css, crm.js
   pay/              ← דף התשלום המדומה

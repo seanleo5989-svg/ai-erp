@@ -78,7 +78,7 @@
     { id: 'products', label: 'מוצרים ומלאי', icon: 'box' },
     { id: 'media', label: 'תיק תמונות', icon: 'image' },
     { id: 'automations', label: 'יומן אוטומציות', icon: 'bolt' },
-    { id: 'n8n', label: 'חיבור ל-n8n', icon: 'link' },
+    { id: 'n8n', label: 'חיבור לשרת', icon: 'link' },
     { id: 'settings', label: 'הגדרות', icon: 'settings' },
   ];
   const TITLES = Object.fromEntries(NAV.map((n) => [n.id, n.label]));
@@ -384,7 +384,7 @@
     if (demo && demo.length) {
       host.append(h('section', { class: 'demo-box', 'aria-labelledby': 'demo-title' },
         h('h2', { id: 'demo-title', class: 'demo-title' }, 'כניסה להדגמה'),
-        h('p', { class: 'demo-lede' }, 'לבודק/ת הפרויקט: בוחרים תפקיד ונכנסים בלחיצה אחת. כל הנתונים בדויים.'),
+        h('p', { class: 'demo-lede' }, 'בוחרים תפקיד ונכנסים בלחיצה אחת.'),
         h('div', { class: 'demo-btns' }, demo.map((a) => h('button', {
           type: 'button', class: 'btn btn-ghost demo-btn',
           on: { click: () => { form.querySelector('#staff-user').value = a.username; form.querySelector('#staff-pass').value = a.password; form.requestSubmit(); } },
@@ -430,7 +430,7 @@
     if (!host) return;
     const s = api ? api.status() : { configured: false, reached: false };
     const on = s.configured && s.reached;
-    const chip = UI.chip(on ? 'ok' : 'idle', on ? 'מחובר ל-n8n' : 'לא מחובר · מצב הדגמה');
+    const chip = UI.chip(on ? 'ok' : 'idle', on ? 'מחובר לשרת' : 'סביבת הדגמה');
     UI.clear(host).append(can('n8n') ? h('a', { href: '#/n8n', class: 'api-conn-link' }, chip, h('span', { class: 'sr-only' }, ', להגדרות החיבור')) : chip);
   }
   if (api) api.onChange(() => renderConn());
@@ -1320,7 +1320,7 @@
         h('p', {}, h('strong', {}, 'פורמט: '), ltr(plan.file), `, ${plan.format}, בתיקייה `, ltr(plan.folder, 'mono'), '.'),
         h('p', {}, h('strong', {}, 'זכויות: '), plan.rights),
         plan.ai ? h('p', {}, h('strong', {}, 'תמונות AI: '), plan.ai) : null,
-        h('p', { class: 'hint' }, 'הבחירות כאן נשמרות בדפדפן הזה, כמו שאר נתוני המערכת. "תמיד איור" משפיע על החנות מיד. תמונה חדשה מופיעה אחרי שהקובץ נוסף לתיקייה ולרשימת התמונות בקוד.'))),
+        h('p', { class: 'hint' }, '"תמיד איור" משפיע על החנות מיד. תמונה חדשה מופיעה אחרי שהקובץ נוסף לתיקייה ולרשימת התמונות.'))),
       h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' },
         selectBox('media-cat', 'קטגוריה', cats, state.media.category, (v) => { state.media.category = v; state.focusAfter = '#media-cat'; render('data'); }),
         segmented('סינון לפי מקור', [
@@ -1406,13 +1406,13 @@
 
   async function n8nDashboard(btnId) {
     const r = await api.staffCall('dashboard');
-    if (r.ok) { state.n8n.dash = r; setMsg('check', 'ok', `מחובר. הנתונים נקראו מ-Airtable דרך n8n (${UI.dateTime(new Date().toISOString())}).`); } else setMsg('check', 'bad', failText(r));
+    if (r.ok) { state.n8n.dash = r; setMsg('check', 'ok', `מחובר. הנתונים נטענו מהשרת (${UI.dateTime(new Date().toISOString())}).`); } else setMsg('check', 'bad', failText(r));
     state.focusAfter = btnId ? `#${btnId}` : null;
     render('data');
   }
   async function n8nTaskDone(recordId, msgKey) {
     const r = await api.staffCall('task.update', { recordId, status: 'Done' });
-    setMsg(msgKey, r.ok ? 'ok' : 'bad', r.ok ? 'המשימה סומנה כבוצעה ב-Airtable.' : failText(r));
+    setMsg(msgKey, r.ok ? 'ok' : 'bad', r.ok ? 'המשימה סומנה כבוצעה.' : failText(r));
     if (r.ok) {
       if (state.n8n.dash) { const d = await api.staffCall('dashboard'); if (d.ok) state.n8n.dash = d; }
       if (state.n8n.list && state.n8n.list.table === 'Tasks') { const l = await api.staffCall('list', listPayload()); if (l.ok) state.n8n.list = l; }
@@ -1438,7 +1438,7 @@
   VIEWS.n8n = function () {
     const S = state.n8n;
     if (!api) {
-      main.append(h('div', { class: 'page' }, pageHead('חיבור ל-n8n'), empty('קובץ החיבור לא נטען', 'רענן את העמוד. אם זה חוזר, בדוק ש-api.js ו-api-config.js נמצאים בתיקייה app/shared/js.')));
+      main.append(h('div', { class: 'page' }, pageHead('חיבור לשרת'), empty('רכיב החיבור לא נטען', 'רענן את העמוד. אם זה חוזר, פנה למנהל המערכת.')));
       return;
     }
     const st = api.status();
@@ -1446,8 +1446,8 @@
 
     /* 1. כתובת */
     const urlForm = h('form', { class: 'stack', novalidate: true },
-      UI.field({ id: 'n8n-url', name: 'url', label: 'כתובת הבסיס של ה-Webhooks', type: 'url', dir: 'ltr', inputmode: 'url', maxlength: 200, value: st.baseUrl || '',
-        placeholder: 'https://…app.n8n.cloud/webhook', help: 'מתוך WF13 ב-n8n: ה-Production URL בלי הסיום ai-erp-public. נשמרת בדפדפן הזה בלבד, לא בקוד.' }),
+      UI.field({ id: 'n8n-url', name: 'url', label: 'כתובת השרת', type: 'url', dir: 'ltr', inputmode: 'url', maxlength: 200, value: st.baseUrl || '',
+        placeholder: 'https://…/webhook', help: 'הכתובת שקיבלת ממנהל המערכת. נשמרת בדפדפן הזה בלבד.' }),
       h('div', { class: 'btn-row' },
         h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-url-save' }, 'שמירת הכתובת'),
         st.configured ? h('button', { type: 'button', class: 'btn btn-ghost', id: 'n8n-url-clear', on: { click: () => { api.clearBaseUrl(); S.dash = null; S.list = null; S.msg = {}; state.focusAfter = '#n8n-url'; render('data'); UI.toast('החיבור נותק. המערכת במצב הדגמה'); } } }, 'ניתוק') : null));
@@ -1463,7 +1463,7 @@
 
     /* 2. קוד צוות: אף פעם לא מוצג בחזרה, ונמחק כשסוגרים את הלשונית */
     const keyForm = h('form', { class: 'stack', novalidate: true },
-      UI.passwordField({ id: 'n8n-key', name: 'key', label: 'קוד צוות', autocomplete: 'off', help: 'הערך שהוגדר ב-n8n ב-credential בשם "AI-ERP · קוד צוות". נשמר רק בלשונית הזאת.' }),
+      UI.passwordField({ id: 'n8n-key', name: 'key', label: 'קוד צוות', autocomplete: 'off', help: 'הקוד שקיבלת ממנהל המערכת. נשמר רק בלשונית הזאת.' }),
       h('p', { class: 'hint' }, st.hasStaffKey ? 'יש קוד צוות שמור ללשונית הזאת.' : 'אין קוד צוות בלשונית הזאת.'),
       h('div', { class: 'btn-row' },
         h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-key-save' }, 'שמירה ללשונית הזאת'),
@@ -1482,7 +1482,7 @@
     /* 3. בדיקה ולוח בקרה חי */
     const ready = st.configured && st.hasStaffKey;
     const checkBtn = h('button', { type: 'button', class: 'btn btn-primary', id: 'n8n-check', disabled: !ready }, UI.icon('bolt'), S.dash ? 'רענון לוח הבקרה' : 'בדיקת חיבור וטעינת לוח הבקרה');
-    checkBtn.addEventListener('click', () => { busyBtn(checkBtn, true); setMsg('check', 'idle', 'בודקים מול n8n…'); n8nDashboard('n8n-check'); });
+    checkBtn.addEventListener('click', () => { busyBtn(checkBtn, true); setMsg('check', 'idle', 'בודקים את החיבור…'); n8nDashboard('n8n-check'); });
     let dashBody = null;
     if (S.dash) {
       const d = S.dash;
@@ -1492,7 +1492,7 @@
         : h('li', {}, 'אין נתונים'));
       const items = (d.tasksToday && d.tasksToday.items) || [];
       dashBody = h('div', { class: 'stack' },
-        h('ul', { class: 'kpis kpis-4', 'aria-label': 'מדדים מ-Airtable' },
+        h('ul', { class: 'kpis kpis-4', 'aria-label': 'מדדים מהשרת' },
           kpi('הכנסות החודש', UI.money(d.revenueMonth ? d.revenueMonth.total : 0), d.revenueMonth ? `${UI.num(d.revenueMonth.documents)} מסמכים שהופקו` : ''),
           kpi('מסמכים שלא שולמו', UI.num(d.invoices ? d.invoices.unpaid.count : 0), d.invoices ? UI.money(d.invoices.unpaid.total) : '', d.invoices && d.invoices.unpaid.count ? 'warn' : null),
           kpi('פניות שירות פתוחות', UI.num(d.serviceOpen || 0), 'משימות מסוג שירות', d.serviceOpen ? 'warn' : null),
@@ -1500,8 +1500,8 @@
         h('div', { class: 'api-split' },
           h('div', {}, h('h3', {}, 'הזמנות לפי מצב'), counts(d.ordersByStatus, AT_ORDER)),
           h('div', {}, h('h3', {}, 'לידים לפי מצב'), counts(d.leadsByStatus, LC && LC.STATUS_LABELS_HE)),
-          h('div', {}, h('h3', {}, 'מסמכים'), counts({ 'בבדיקת WF1': d.invoices ? d.invoices.inProgress : 0, 'נדחו': d.invoices ? d.invoices.rejected : 0 }))),
-        items.length ? table('משימות להיום מ-Airtable', ['משימה', 'סוג', 'תאריך יעד', 'עדיפות', 'מצב', { label: 'פעולה', sr: true }], items.map((t) => h('tr', {},
+          h('div', {}, h('h3', {}, 'מסמכים'), counts({ 'בבדיקה': d.invoices ? d.invoices.inProgress : 0, 'נדחו': d.invoices ? d.invoices.rejected : 0 }))),
+        items.length ? table('משימות להיום', ['משימה', 'סוג', 'תאריך יעד', 'עדיפות', 'מצב', { label: 'פעולה', sr: true }], items.map((t) => h('tr', {},
           td(t.title), td(AT_TYPE[t.type] || t.type), td(ltr(t.due || '—')), td(t.priority || '—'), td(AT_TASK[t.status] || t.status || '—'), td(taskDoneBtn(t, 'n8n-dt', 'task'))))) : h('p', { class: 'hint' }, 'אין משימות פתוחות להיום.'),
         n8nMsg('task'));
     }
@@ -1510,7 +1510,7 @@
     const tableSel = selectBox('n8n-table', 'טבלה', Object.keys(AT_TABLES).map((k) => ({ value: k, label: AT_TABLES[k] })), S.table, (v) => { S.table = v; if (v !== 'Tasks') S.type = ''; state.focusAfter = '#n8n-table'; render('data'); });
     const typeSel = S.table === 'Tasks' ? selectBox('n8n-type', 'סוג משימה', [{ value: '', label: 'כל הסוגים' }].concat(Object.keys(AT_TYPE).map((k) => ({ value: k, label: AT_TYPE[k] }))), S.type, (v) => { S.type = v; }) : null;
     const limitSel = selectBox('n8n-limit', 'כמה שורות', ['25', '50', '100'].map((v) => ({ value: v, label: v })), S.limit, (v) => { S.limit = v; });
-    const loadBtn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'n8n-load', disabled: !ready }, 'טעינה מ-Airtable');
+    const loadBtn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'n8n-load', disabled: !ready }, 'טעינה');
     loadBtn.addEventListener('click', async () => {
       busyBtn(loadBtn, true);
       const res = await api.staffCall('list', listPayload());
@@ -1524,7 +1524,7 @@
       const fields = (L.fields || []).filter((f) => f !== 'Notes' && f !== 'Lines');
       const isTasks = L.table === 'Tasks';
       listBody = L.rows.length
-        ? table(`${AT_TABLES[L.table] || L.table} מ-Airtable`, fields.concat(isTasks ? [{ label: 'פעולה', sr: true }] : []), L.rows.map((row) => h('tr', {},
+        ? table(`${AT_TABLES[L.table] || L.table}`, fields.concat(isTasks ? [{ label: 'פעולה', sr: true }] : []), L.rows.map((row) => h('tr', {},
           fields.map((f) => td(cellValue(f, row[f]))), isTasks ? td(taskDoneBtn(row, 'n8n-lt', 'ltask')) : null)))
         : empty('אין רשומות', 'הטבלה ריקה, או שאין רשומות בסינון הזה.');
     }
@@ -1533,10 +1533,10 @@
     const statusOptions = Object.keys(AT_ACTION).filter((s) => (ACTION_ROLES[AT_ACTION[s]] || []).includes(r)).map((s) => ({ value: s, label: AT_ORDER[s] }));
     const statusForm = keepDraft(h('form', { class: 'stack', novalidate: true },
       h('div', { class: 'form-grid' },
-        UI.field({ id: 'n8n-ord', name: 'orderId', label: 'מספר הזמנה ב-Airtable', dir: 'ltr', maxlength: 12, placeholder: 'ORD-0000' }),
+        UI.field({ id: 'n8n-ord', name: 'orderId', label: 'מספר הזמנה', dir: 'ltr', maxlength: 12, placeholder: 'ORD-0000' }),
         UI.field({ id: 'n8n-ord-status', name: 'status', label: 'מצב חדש', type: 'select', options: [{ value: '', label: 'בחירה…' }].concat(statusOptions) })),
-      h('p', { class: 'hint' }, 'WF13 מאפשר רק מעבר מותר (למשל חדשה ← שולמה ← נשלחה). אישור תשלום ידני יוצר גם טיוטת מסמך.'),
-      h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-ord-go', disabled: !ready || !statusOptions.length }, 'עדכון המצב ב-Airtable'),
+      h('p', { class: 'hint' }, 'אפשר לעבור רק למצב הבא המותר (למשל חדשה ← שולמה ← נשלחה). אישור תשלום ידני יוצר גם טיוטת מסמך.'),
+      h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-ord-go', disabled: !ready || !statusOptions.length }, 'עדכון המצב'),
       n8nMsg('status')), 'status');
     statusForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1550,7 +1550,7 @@
       const btn = statusForm.querySelector('#n8n-ord-go');
       busyBtn(btn, true);
       const res = await api.staffCall('order.status', { orderId, status });
-      if (res.ok) setMsg('status', 'ok', `ההזמנה ${res.orderId} עודכנה ב-Airtable: ${AT_ORDER[res.from] || res.from || '—'} ← ${AT_ORDER[res.to] || res.to}.${res.invoice === 'draft' ? ' נוצרה טיוטת מסמך, ו-WF1 יבדוק אותה.' : ''}`);
+      if (res.ok) setMsg('status', 'ok', `ההזמנה ${res.orderId} עודכנה: ${AT_ORDER[res.from] || res.from || '—'} ← ${AT_ORDER[res.to] || res.to}.${res.invoice === 'draft' ? ' נוצרה טיוטת מסמך, והיא תיבדק אוטומטית.' : ''}`);
       else setMsg('status', 'bad', failText(res));
       state.focusAfter = '#n8n-ord-go';
       render('data');
@@ -1567,7 +1567,7 @@
           UI.field({ id: 'n8n-doc-total', name: 'total', label: 'סכום כולל מע"מ (₪)', type: 'number', inputmode: 'decimal', dir: 'ltr', maxlength: 12 }),
           UI.field({ id: 'n8n-doc-paid', name: 'paymentStatus', label: 'בחשבונית מס: שולם?', type: 'select', options: [{ value: 'Unpaid', label: 'עוד לא שולם' }, { value: 'Paid', label: 'שולם' }] }),
           UI.field({ id: 'n8n-doc-desc', name: 'description', label: 'תיאור', type: 'textarea', rows: 2, maxlength: 500, wide: true })),
-        h('p', { class: 'hint' }, 'הטיוטה נכנסת ל-Invoices במצב Draft. WF1 בודק אותה ומפיק מספר. להזמנה שבוטלה או זוכתה לא נוצר מסמך.'),
+        h('p', { class: 'hint' }, 'הטיוטה נבדקת אוטומטית ומקבלת מספר מסמך. להזמנה שבוטלה או זוכתה לא נוצר מסמך.'),
         h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-doc-go', disabled: !ready }, 'יצירת טיוטה'),
         n8nMsg('draft')), 'draft');
       draftForm.addEventListener('submit', async (e) => {
@@ -1594,19 +1594,19 @@
     }
 
     const connLine = st.configured && st.reached
-      ? h('p', { class: 'notice api-ok' }, 'מחובר ל-n8n. המספרים במסך הזה נקראים מ-Airtable. שאר המסכים במערכת עדיין מציגים את נתוני ההדגמה של הדפדפן.')
+      ? h('p', { class: 'notice api-ok' }, 'מחובר לשרת. המספרים במסך הזה נטענים מהשרת. שאר המסכים מציגים את נתוני ההדגמה.')
       : h('p', { class: 'notice notice-warn' }, st.configured
-        ? 'יש כתובת, אבל עוד לא התקבלה תשובה מהשרת. צריך קוד צוות ובדיקת חיבור. עד אז: לא מחובר · מצב הדגמה.'
-        : 'לא מחובר · מצב הדגמה. המערכת עובדת על נתוני הדגמה בדפדפן. כדי לחבר, צריך כתובת של WF13 וקוד צוות.');
+        ? 'יש כתובת, אבל עוד לא התקבלה תשובה מהשרת. צריך קוד צוות ובדיקת חיבור.'
+        : 'לא מחובר לשרת. המערכת עובדת על הנתונים המקומיים. כדי להתחבר צריך כתובת שרת וקוד צוות.');
 
     main.append(h('div', { class: 'page' },
-      pageHead('חיבור ל-n8n', 'WF13 הוא ה-API של האפליקציה: לוח בקרה ורשימות מ-Airtable, עדכון מצב הזמנה, טיוטת מסמך ועדכון משימה.'),
+      pageHead('חיבור לשרת', 'לוח בקרה ורשימות מהשרת, עדכון מצב הזמנה, טיוטת מסמך ועדכון משימה.'),
       connLine,
       h('div', { class: 'settings-grid' },
         panel('כתובת השרת', urlForm),
         panel('קוד צוות', keyForm),
         panel('בדיקת חיבור ולוח בקרה חי', h('div', { class: 'stack' }, h('div', { class: 'btn-row' }, checkBtn), n8nMsg('check'), dashBody), { cls: 'panel-wide' }),
-        panel('רשימות מ-Airtable', h('div', { class: 'stack' },
+        panel('רשימות מהשרת', h('div', { class: 'stack' },
           h('div', { class: 'toolbar-row' }, tableSel, typeSel, limitSel, loadBtn),
           h('p', { class: 'hint' }, 'מיילים וטלפונים מוצגים חלקית. בטבלת המשימות, סוג ריק נחשב מכירות.'),
           n8nMsg('list'), listBody, S.list && S.list.table === 'Tasks' ? n8nMsg('ltask') : null), { cls: 'panel-wide' }),
@@ -1619,7 +1619,7 @@
     const warning = db.warning();
     const storageLine = warning === 'memory' || warning === 'storage'
       ? h('p', { class: 'notice notice-warn' }, 'הדפדפן לא מאפשר שמירה קבועה. השינויים יישמרו רק עד סגירת הלשונית.')
-      : h('p', {}, 'הנתונים נשמרים בדפדפן הזה. החנות ומערכת הניהול קוראות מאותו מקור, ולכן הזמנה חדשה מופיעה כאן מיד.');
+      : h('p', {}, 'החנות ומערכת הניהול עובדות על אותם נתונים, ולכן הזמנה חדשה מופיעה כאן מיד.');
     const resetBtn = h('button', {
       type: 'button', class: 'btn btn-danger-ghost', id: 'reset-btn',
       on: {

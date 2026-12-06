@@ -41,6 +41,7 @@ a { color: #1e1b4b; font-weight: 600; }
   position: absolute; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(50%, -50%) rotate(-28deg);
   font-size: 64px; font-weight: 900; color: rgba(30, 27, 75, .05); white-space: nowrap; pointer-events: none;
 }
+.watermark::after { content: attr(data-text); }
 .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12mm; }
 .brand { display: flex; gap: 12px; align-items: flex-start; }
 .brand-mark { flex: none; border-radius: 10px; }
