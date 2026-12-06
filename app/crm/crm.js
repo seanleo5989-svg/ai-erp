@@ -378,6 +378,19 @@
       render('route');
       UI.toast(`נכנסת בתפקיד ${ro ? ro.name : res.role}`);
     });
+    // כניסה להדגמה (לבודקי הפרויקט) ראשונה בכרטיס: בוחרים תפקיד ונכנסים.
+    // הכפתור ממלא את הטופס ושולח אותו, כך שהבדיקה זהה לכניסה רגילה. מתחתיה הכניסה הרגילה עם שם משתמש וסיסמה
+    const demo = window.SE_DEMO_LOGINS && window.SE_DEMO_LOGINS.staff;
+    if (demo && demo.length) {
+      host.append(h('section', { class: 'demo-box', 'aria-labelledby': 'demo-title' },
+        h('h2', { id: 'demo-title', class: 'demo-title' }, 'כניסה להדגמה'),
+        h('p', { class: 'demo-lede' }, 'לבודק/ת הפרויקט: בוחרים תפקיד ונכנסים בלחיצה אחת. כל הנתונים בדויים.'),
+        h('div', { class: 'demo-btns' }, demo.map((a) => h('button', {
+          type: 'button', class: 'btn btn-ghost demo-btn',
+          on: { click: () => { form.querySelector('#staff-user').value = a.username; form.querySelector('#staff-pass').value = a.password; form.requestSubmit(); } },
+        }, h('span', { class: 'demo-name' }, a.label), h('span', { class: 'demo-about' }, a.about))))),
+      h('p', { class: 'signin-or' }, h('span', {}, 'או כניסה עם שם משתמש וסיסמה')));
+    }
     host.append(form);
   }
 

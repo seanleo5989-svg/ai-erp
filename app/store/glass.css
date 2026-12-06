@@ -1,0 +1,317 @@
+/* Shon Electronics · "זכוכית נוזלית" בחנות (06.12.2026, לבקשת שון: כפתורים כמו באייפון, זכוכית שנלחצת, טיפות מים).
+   נטען אחרי store.css ורק בחנות. מערכת הצוות ודף הנחיתה לא משתנים. כדי לחזור למראה הקודם: מוחקים את השורה של הקובץ ב-store/index.html.
+
+   החומר:
+   - זכוכית שקופה: מילוי לבן-שקוף שמטשטש את מה שמאחוריו, שפה בהירה מלמעלה, צל רך מתחת, וברק מעוגל בחצי העליון.
+   - זכוכית וולט: הכפתור הראשי. צהוב עמוק עם ברק, ושוליים כהים מעט בתחתית, כמו אבן מלוטשת.
+   - לחיצה: הכפתור "נכנס" פנימה (צל פנימי, ברק נחלש, scale .955) ובשחרור קופץ חזרה בקפיץ קטן.
+   - טיפות: טקסטורה אחת (assets/drops.svg), רק בכפתורים הצפים, בראש חלון הצ'אט ובכפתור הראשי הגדול. לא מאחורי טקסט רץ.
+   נגישות: בניגודיות גבוהה ובהעדפת "פחות שקיפות" הכול משטח מלא, בלי טשטוש, ברק או טיפות. בתנועה מופחתת אין קפיץ. */
+
+:root {
+  --lg-blur: 18px;
+  --lg-sat: 180%;
+  --lg-ease: cubic-bezier(.34, 1.56, .64, 1); /* קפיץ קטן בשחרור */
+  --lg-in: 90ms;                               /* הלחיצה עצמה מהירה */
+  --lg-out: 460ms;
+
+  /* כהה: זכוכית מעושנת */
+  --lg-fill: linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .04));
+  --lg-tint: rgba(30, 32, 40, .45);
+  --lg-tint-hover: rgba(42, 45, 56, .55);
+  --lg-edge: rgba(255, 255, 255, .15);
+  --lg-edge-hover: rgba(255, 255, 255, .28);
+  --lg-rim: inset 0 1px 0 rgba(255, 255, 255, .26), inset 0 -1px 0 rgba(255, 255, 255, .05);
+  --lg-depth: 0 1px 1px rgba(0, 0, 0, .35), 0 8px 20px -8px rgba(0, 0, 0, .6);
+  --lg-press: inset 0 2px 8px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .05);
+  --lg-shine: rgba(255, 255, 255, .20);
+  --lg-caustic: rgba(255, 255, 255, .08);
+  --lg-icon: #D3D5DA;
+  --lg-drops: .42;
+
+  /* וולט: הכפתור הראשי (אותו צבע בשתי התצוגות) */
+  --lv-fill: linear-gradient(180deg, #FFE893 0%, #FFD23F 48%, #F2BC14 100%);
+  --lv-base: #FFD23F;
+  --lv-ink: #16171B;
+  --lv-edge: rgba(110, 78, 0, .5);
+  --lv-rim: inset 0 1px 0 rgba(255, 255, 255, .8), inset 0 -2px 4px rgba(150, 100, 0, .3);
+  --lv-depth: 0 1px 1px rgba(0, 0, 0, .35), 0 10px 24px -10px rgba(255, 190, 20, .55);
+  --lv-press: inset 0 2px 8px rgba(110, 72, 0, .5);
+
+  /* חלון הצ'אט */
+  --lg-panel: rgba(20, 21, 26, .84);
+  --lg-panel-edge: rgba(255, 255, 255, .12);
+  --lg-panel-shadow: 0 30px 70px -24px rgba(0, 0, 0, .8), 0 10px 24px -12px rgba(0, 0, 0, .6);
+  --lg-well: rgba(0, 0, 0, .28);
+  --lg-well-edge: rgba(255, 255, 255, .10);
+  --bub-me: #ECECEF; --bub-me-ink: #16171B;
+  --bub-bot: rgba(255, 255, 255, .08); --bub-bot-edge: rgba(255, 255, 255, .10);
+  --bub-staff: rgba(255, 210, 63, .14); --bub-staff-edge: rgba(255, 210, 63, .30);
+}
+:root[data-theme="light"] {
+  /* בהיר: זכוכית לבנה וצלולה על השנהב */
+  --lg-fill: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .55));
+  --lg-tint: rgba(255, 255, 255, .42);
+  --lg-tint-hover: rgba(255, 255, 255, .7);
+  --lg-edge: rgba(70, 55, 25, .13);
+  --lg-edge-hover: rgba(70, 55, 25, .24);
+  --lg-rim: inset 0 1px 0 #FFF, inset 0 -1px 1px rgba(255, 255, 255, .7);
+  --lg-depth: 0 1px 1px rgba(60, 45, 20, .07), 0 3px 8px -2px rgba(60, 45, 20, .10), 0 14px 26px -16px rgba(60, 45, 20, .28);
+  --lg-press: inset 0 2px 6px rgba(60, 45, 20, .17), inset 0 0 0 1px rgba(255, 255, 255, .5);
+  --lg-shine: rgba(255, 255, 255, .95);
+  --lg-caustic: rgba(255, 255, 255, .7);
+  --lg-icon: #393B41;
+  --lg-drops: .95;
+
+  --lv-depth: 0 1px 1px rgba(120, 85, 0, .2), 0 4px 10px -3px rgba(150, 105, 0, .32), 0 16px 28px -16px rgba(160, 110, 0, .6);
+
+  --lg-panel: rgba(251, 249, 245, .87);
+  --lg-panel-edge: rgba(255, 255, 255, .95);
+  --lg-panel-shadow: 0 34px 70px -28px rgba(60, 45, 20, .45), 0 10px 24px -14px rgba(60, 45, 20, .25);
+  --lg-well: rgba(255, 255, 255, .62);
+  --lg-well-edge: rgba(70, 55, 25, .12);
+  --bub-me: #1C1D22; --bub-me-ink: #F5F5F7;
+  --bub-bot: rgba(255, 255, 255, .86); --bub-bot-edge: rgba(255, 255, 255, 1);
+  --bub-staff: rgba(255, 214, 90, .26); --bub-staff-edge: rgba(160, 115, 0, .26);
+}
+
+/* ---------- החומר: זכוכית שקופה ---------- */
+/* הכפתורים הצפים (צ'אט, נגישות) וכפתור ה-+ בכרטיס כבר ממוקמים (fixed/absolute), ולכן relative רק לכפתורים בזרימה */
+.btn-ghost, .icon-btn, .chat-chip, .chat-human-btn, .btn-primary, .chat-chip-yes, .chat-send { position: relative; }
+
+.btn-ghost, .icon-btn, .chat-chip, .chat-human-btn, .a11y-fab {
+  isolation: isolate;
+  background-color: var(--lg-tint); background-image: var(--lg-fill);
+  border: 1px solid var(--lg-edge); color: var(--ink);
+  box-shadow: var(--lg-rim), var(--lg-depth);
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+  transition: transform var(--lg-out) var(--lg-ease), box-shadow 220ms var(--ease-out), background-color 220ms var(--ease-out), border-color 220ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+/* ברק: קשת אור בחצי העליון ואור שנשבר בתחתית. מתחת לתוכן, מעל הרקע */
+.btn-ghost::before, .icon-btn::before, .chat-chip::before, .chat-human-btn::before, .a11y-fab::before,
+.btn-primary::before, .chat-chip-yes::before, .chat-fab::before, .chat-send::before, .pcard-add::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background:
+    radial-gradient(120% 62% at 50% -6%, var(--lg-shine) 0%, transparent 64%),
+    radial-gradient(80% 42% at 50% 108%, var(--lg-caustic) 0%, transparent 72%);
+  transition: opacity 220ms var(--ease-out);
+}
+.btn-ghost svg, .icon-btn svg, .chat-chip svg, .chat-human-btn svg { color: var(--lg-icon); }
+@media (hover: hover) {
+  .btn-ghost:hover, .icon-btn:hover, .chat-chip:hover, .chat-human-btn:hover, .a11y-fab:hover {
+    background-color: var(--lg-tint-hover); border-color: var(--lg-edge-hover);
+  }
+}
+.btn-ghost:active, .icon-btn:active, .chat-chip:active, .chat-human-btn:active, .a11y-fab:active {
+  transform: scale(.955); box-shadow: var(--lg-press); transition-duration: var(--lg-in);
+}
+.btn-ghost:active::before, .icon-btn:active::before, .chat-chip:active::before, .chat-human-btn:active::before, .a11y-fab:active::before { opacity: .45; }
+
+/* ---------- החומר: זכוכית וולט (פעולה ראשית) ---------- */
+.btn-primary, .chat-chip-yes, .chat-fab, .chat-send, .pcard-add {
+  isolation: isolate;
+  background-color: var(--lv-base); background-image: var(--lv-fill);
+  border: 1px solid var(--lv-edge); color: var(--lv-ink);
+  box-shadow: var(--lv-rim), var(--lv-depth);
+  transition: transform var(--lg-out) var(--lg-ease), box-shadow 220ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.btn-primary::before, .chat-chip-yes::before, .chat-fab::before, .chat-send::before, .pcard-add::before {
+  background:
+    radial-gradient(118% 58% at 50% -4%, rgba(255, 255, 255, .78) 0%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(70% 40% at 50% 112%, rgba(255, 246, 200, .7) 0%, transparent 72%);
+}
+.btn-primary:hover, :root[data-theme="light"] .btn-primary:hover, .chat-chip-yes:hover, .chat-fab:hover, .pcard-add:hover { background-color: var(--lv-base); background-image: var(--lv-fill); box-shadow: var(--lv-rim), var(--lv-depth); }
+@media (hover: hover) {
+  .btn-primary:hover::before, .chat-chip-yes:hover::before, .chat-fab:hover::before, .chat-send:hover::before { opacity: .75; }
+}
+:root[data-theme="light"] .btn-primary { box-shadow: var(--lv-rim), var(--lv-depth); }
+.btn-primary:active, .chat-chip-yes:active, .chat-fab:active, .chat-send:active, .pcard-add:active,
+:root[data-theme="light"] .btn-primary:active {
+  transform: scale(.955); box-shadow: var(--lv-press); transition-duration: var(--lg-in);
+}
+.btn-primary:active::before, .chat-chip-yes:active::before, .chat-fab:active::before, .chat-send:active::before { opacity: .4; }
+.btn-primary:disabled, .chat-send:disabled { transform: none; }
+
+/* ---------- טיפות מים ---------- */
+.chat-fab::after, .a11y-fab::after, .showroom .orbit-actions .btn-primary::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: url(../assets/drops.svg) 0 0 / 190px auto;
+  opacity: var(--lg-drops);
+}
+/* בכפתור עם טקסט: הטיפות רק בקצוות, לא על המילים */
+.chat-fab::after, .showroom .orbit-actions .btn-primary::after {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, rgba(0, 0, 0, .15) 30%, rgba(0, 0, 0, .15) 70%, #000 100%);
+  mask-image: linear-gradient(90deg, #000 0%, rgba(0, 0, 0, .15) 30%, rgba(0, 0, 0, .15) 70%, #000 100%);
+}
+.a11y-fab::after { background-size: 120px auto; background-position: 8px 6px; }
+
+/* ---------- סרגל עליון ---------- */
+.bar {
+  background: color-mix(in srgb, var(--bg) 66%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: inset 0 -1px 0 var(--line), 0 1px 0 color-mix(in srgb, var(--lg-shine) 40%, transparent) inset;
+  border-block-end: 0;
+}
+.icon-btn { border-radius: 50%; }
+.icon-btn.is-in { border-color: var(--lv-edge); color: var(--ink); background-color: color-mix(in srgb, var(--lv-base) 22%, var(--lg-tint)); }
+.icon-btn.is-in svg { color: var(--ink); }
+.cart-count { background-color: var(--lv-base); background-image: var(--lv-fill); color: var(--lv-ink); box-shadow: 0 0 0 2px var(--bg), inset 0 1px 0 rgba(255, 255, 255, .7); }
+.bar .search, .menu-sheet .search {
+  background: var(--lg-well); border: 1px solid var(--lg-well-edge);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08);
+}
+/* הקטגוריה הפעילה: "אגודל" זכוכית, כמו בורר מקטעים */
+.cat-nav a[aria-current] {
+  background-color: var(--lg-tint-hover); background-image: var(--lg-fill);
+  box-shadow: var(--lg-rim), 0 0 0 1px var(--lg-edge), 0 2px 6px -2px rgba(0, 0, 0, .16);
+}
+
+/* בורר מקטעים (רשת / ספירלה, ופאנל הנגישות) */
+.seg { background: var(--lg-well); border-color: var(--lg-well-edge); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); }
+.seg button { transition: background-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out), transform var(--lg-out) var(--lg-ease); }
+.seg button[aria-pressed="true"] {
+  background-color: var(--lg-tint-hover); background-image: var(--lg-fill); color: var(--ink);
+  box-shadow: var(--lg-rim), 0 0 0 1px var(--lg-edge), 0 3px 8px -3px rgba(0, 0, 0, .22);
+}
+.seg button:active { transform: scale(.96); transition-duration: var(--lg-in); }
+
+/* בורר כמות (− 1 +): שוקע כמו שדה, והכפתורים קטנים מזכוכית שנלחצת */
+.qty { background: var(--lg-well); border-color: var(--lg-well-edge); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); gap: .15rem; }
+.qty-btn {
+  background-color: var(--lg-tint-hover); background-image: var(--lg-fill); color: var(--ink);
+  box-shadow: var(--lg-rim), 0 0 0 1px var(--lg-edge), 0 2px 5px -2px rgba(0, 0, 0, .2);
+  transition: transform var(--lg-out) var(--lg-ease), box-shadow 220ms var(--ease-out), opacity 220ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.qty-btn svg { color: var(--lg-icon); }
+.qty-btn:hover:not(:disabled) { background-color: var(--lg-tint-hover); }
+.qty-btn:active:not(:disabled) { transform: scale(.92); box-shadow: var(--lg-press); transition-duration: var(--lg-in); }
+.qty-btn:disabled { box-shadow: 0 0 0 1px var(--lg-edge); background-image: none; background-color: transparent; }
+
+/* קישורי צ'יפ (קטגוריות בדף 404 ובחיפוש ריק) ושדה החיפוש בעמוד: אותה שפה */
+.chip-links a {
+  background-color: var(--lg-tint); background-image: var(--lg-fill); border-color: var(--lg-edge);
+  box-shadow: var(--lg-rim), 0 1px 3px -1px rgba(0, 0, 0, .12);
+  transition: transform var(--lg-out) var(--lg-ease), border-color 220ms var(--ease-out);
+}
+.chip-links a:active { transform: scale(.955); transition-duration: var(--lg-in); }
+.search-page input { background: var(--lg-well); border-color: var(--lg-well-edge); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); }
+
+/* ---------- אולם התצוגה בדף הבית: אור סטודיו ניטרלי במקום הילה צהובה ---------- */
+.stage { --hero-glow: rgba(190, 200, 220, .14); }
+:root[data-theme="light"] .stage { --hero-glow: rgba(205, 198, 182, .38); }
+/* לשוניות העולמות: קפסולות זכוכית. הנבחרת בגרפיט (לבן בכהה), כמו בועת הלקוח בצ'אט, כדי לא להתחרות בכפתור הצהוב */
+.show-tab {
+  position: relative; isolation: isolate;
+  background-color: var(--lg-tint); background-image: var(--lg-fill); border-color: var(--lg-edge);
+  box-shadow: var(--lg-rim); /* בלי צל חיצוני: בשורה שגוללת הצידה Chromium צייר מתחתיו מלבן בהיר */
+  transition: transform var(--lg-out) var(--lg-ease), background-color 220ms var(--ease-out), color 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) { .show-tab:hover { background-color: var(--lg-tint-hover); border-color: var(--lg-edge-hover); } }
+.show-tab:active { transform: scale(.955); box-shadow: var(--lg-press); transition-duration: var(--lg-in); }
+.show-tab[aria-pressed="true"], .show-tab[aria-pressed="true"]:hover {
+  background-color: var(--bub-me); background-image: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%);
+  color: var(--bub-me-ink); border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 -1px 0 rgba(0, 0, 0, .25);
+}
+
+/* ---------- צ'אט ---------- */
+.chat-fab { border-radius: var(--r-pill); padding-inline: 1.05rem 1.3rem; }
+.chat-fab svg { color: var(--lv-ink); }
+
+.chat-panel {
+  isolation: isolate; overflow: hidden;
+  border-radius: 1.75rem; border: 1px solid var(--lg-panel-edge);
+  background-color: var(--lg-panel);
+  background-image:
+    radial-gradient(70% 45% at 100% 0%, rgba(255, 214, 90, .14), transparent 70%),
+    radial-gradient(70% 55% at 0% 100%, rgba(150, 168, 200, .16), transparent 72%);
+  -webkit-backdrop-filter: blur(30px) saturate(175%);
+  backdrop-filter: blur(30px) saturate(175%);
+  box-shadow: inset 0 1px 0 var(--lg-shine), var(--lg-panel-shadow);
+  padding: var(--sp-4) var(--sp-4) var(--sp-3);
+}
+/* בבהיר: בלי הגוון הקריר בתחתית (הפך את החלון לאפור מעל תמונה כהה), אור לבן במקומו */
+:root[data-theme="light"] .chat-panel {
+  background-color: rgba(251, 249, 245, .9);
+  background-image:
+    radial-gradient(70% 45% at 100% 0%, rgba(255, 214, 90, .12), transparent 70%),
+    radial-gradient(90% 60% at 50% 100%, rgba(255, 255, 255, .7), transparent 75%);
+}
+/* טיפות בראש החלון בלבד, נעלמות כלפי מטה */
+.chat-panel::before {
+  content: ""; position: absolute; inset-inline: 0; inset-block-start: 0; block-size: 6.5rem; z-index: -1; pointer-events: none;
+  background: url(../assets/drops.svg) 0 0 / 220px auto; opacity: calc(var(--lg-drops) * .7);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent);
+  mask-image: linear-gradient(180deg, #000, transparent);
+}
+.chat-head h2 { font-family: var(--font-h); font-size: var(--fs-lg); font-weight: 700; letter-spacing: -.01em; }
+.chat-human-btn { min-block-size: 2.5rem; padding: .3rem .85rem .3rem .75rem; font-weight: 600; }
+.chat-human-btn svg { inline-size: 1.15rem; block-size: 1.15rem; flex: none; }
+.chat-close { inline-size: 2.5rem; block-size: 2.5rem; }
+.chat-close svg { inline-size: 1.05rem; block-size: 1.05rem; }
+
+.chat-quick-title { color: var(--muted); letter-spacing: .01em; }
+.chat-chips { gap: .45rem; }
+.chat-chip { gap: .45rem; min-block-size: 2.75rem; padding: .4rem .9rem .4rem .8rem; font-weight: 600; }
+.chat-chip svg { inline-size: 1.15rem; block-size: 1.15rem; }
+.chat-chip-back { background-color: transparent; background-image: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.chat-chip-back::before { display: none; }
+.chat-chip[aria-disabled="true"] { transform: none; }
+
+/* בועות: הלקוח בגרפיט (או לבן בכהה), העוזר בזכוכית לבנה, הנציג בענבר. הזנב בפינה התחתונה הקרובה לדובר */
+.chat-log { gap: .5rem; }
+.chat-msg { padding: .55rem .85rem; border-radius: 1.15rem; line-height: 1.6; }
+.chat-me { background: var(--bub-me); color: var(--bub-me-ink); border: 0; border-end-end-radius: .4rem; }
+.chat-bot { background: var(--bub-bot); border: 1px solid var(--bub-bot-edge); border-end-start-radius: .4rem; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+.chat-staff { background: var(--bub-staff); border: 1px solid var(--bub-staff-edge); border-end-start-radius: .4rem; }
+.chat-who { display: inline-flex; align-items: center; gap: .3rem; }
+.chat-who svg { inline-size: 1rem; block-size: 1rem; }
+.chat-sys { background: color-mix(in srgb, var(--ink) 5%, transparent); border: 0; border-radius: var(--r-md); color: var(--ink-2); text-align: center; }
+.chat-human-bar { border-radius: 1.1rem; background: var(--bub-staff); border-color: var(--bub-staff-edge); }
+
+/* שורת הכתיבה: שדה זכוכית שקוע וכפתור שליחה עגול */
+.chat-form { grid-template-columns: 1fr auto; align-items: end; gap: .5rem; }
+.chat-input {
+  min-block-size: 2.875rem; max-block-size: 7.5rem; resize: none; padding: .62rem 1rem; line-height: 1.45;
+  border-radius: 1.45rem; background: var(--lg-well); border: 1px solid var(--lg-well-edge);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); overflow-y: auto;
+}
+.chat-input:focus-visible { border-color: var(--focus); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08), 0 0 0 3px color-mix(in srgb, var(--focus) 28%, transparent); }
+.chat-send { inline-size: 2.875rem; block-size: 2.875rem; min-block-size: 0; padding: 0; border-radius: 50%; }
+.chat-send svg { inline-size: 1.25rem; block-size: 1.25rem; }
+.chat-hint { text-align: center; }
+
+/* ---------- ניגודיות גבוהה, ו"פחות שקיפות" במערכת: משטחים מלאים ---------- */
+:root[data-contrast="high"] :is(.btn-ghost, .icon-btn, .chat-chip, .chat-human-btn, .a11y-fab, .chat-panel, .bar, .seg, .chat-input, .bar .search, .qty, .qty-btn, .chip-links a, .search-page input, .show-tab) {
+  background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+  background-color: var(--bg-solid); border: 2px solid var(--ink);
+}
+:root[data-contrast="high"] :is(.btn-primary, .chat-chip-yes, .chat-fab, .chat-send, .pcard-add) {
+  background-image: none; background-color: var(--btn-bg); color: var(--btn-ink); border: 2px solid var(--btn-edge); box-shadow: none;
+}
+:root[data-contrast="high"] :is(.btn-ghost, .icon-btn, .chat-chip, .chat-human-btn, .a11y-fab, .btn-primary, .chat-chip-yes, .chat-fab, .chat-send, .pcard-add, .chat-panel)::before,
+:root[data-contrast="high"] :is(.chat-fab, .a11y-fab, .showroom .orbit-actions .btn-primary)::after { display: none; }
+:root[data-contrast="high"] :is(.seg button, .show-tab)[aria-pressed="true"] { background: var(--ink); color: var(--bg-solid); background-image: none; }
+:root[data-contrast="high"] .chat-fab svg { color: currentColor; }
+@media (prefers-reduced-transparency: reduce) {
+  :is(.btn-ghost, .icon-btn, .chat-chip, .chat-human-btn, .a11y-fab, .chat-panel, .bar) {
+    -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--bg-solid);
+  }
+  :is(.chat-fab, .a11y-fab, .showroom .orbit-actions .btn-primary)::after, .chat-panel::before { display: none; }
+}
+
+/* ---------- תנועה מופחתת: לחיצה בלי קפיץ ---------- */
+:root[data-motion="off"] :is(.btn-ghost, .icon-btn, .chat-chip, .chat-human-btn, .a11y-fab, .btn-primary, .chat-chip-yes, .chat-fab, .chat-send, .seg button, .qty-btn, .chip-links a, .show-tab) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="on"]) :is(.btn-ghost, .icon-btn, .chat-chip, .chat-human-btn, .a11y-fab, .btn-primary, .chat-chip-yes, .chat-fab, .chat-send, .seg button, .qty-btn, .chip-links a, .show-tab) { transition: none; }
+}
+@media print {
+  .btn-primary, .btn-ghost { background: none; box-shadow: none; border: 1px solid #999; color: #000; }
+  .btn-primary::before, .btn-ghost::before, .showroom .orbit-actions .btn-primary::after { display: none; }
+}

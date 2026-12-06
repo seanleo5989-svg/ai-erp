@@ -118,10 +118,37 @@ test('checkout: an order with an existing email does not sign in or change that 
 });
 
 test('privacy: no plain passwords in the site code, and no password hash in the customer data export', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'shared', 'js', 'store-data.js'), 'utf8');
-  Object.values(DEMO).forEach((pw) => assert.ok(!src.includes(pw), 'plain demo password found in store-data.js'));
+  // סיסמאות ההצגה מופיעות בגלוי רק בקובץ הכניסה המהירה (demo-logins.js), כמו ב-docs/front-guide.md. בשאר הקוד ובנתונים: אף פעם
+  const appDir = path.join(__dirname, '..', 'app');
+  const jsFiles = fs.readdirSync(appDir, { recursive: true }).filter((f) => /\.(js|html)$/u.test(f) && !/demo-logins\.js$/u.test(f));
+  assert.ok(jsFiles.length > 10);
+  jsFiles.forEach((f) => {
+    const src = fs.readFileSync(path.join(appDir, f), 'utf8');
+    Object.values(DEMO).forEach((pw) => assert.ok(!src.includes(pw), `plain demo password found in app/${f}`));
+  });
   const { db } = makeDb();
   const exported = JSON.stringify(db.exportCustomerData('CUST-0001'));
   assert.doesNotMatch(exported, /pbkdf2|"hash"|"salt"/u);
   assert.doesNotMatch(JSON.stringify(db.customers()), /pbkdf2/u);
+});
+
+test('staff: a space around the password (phone keyboards) does not block sign-in', async () => {
+  const { db } = makeDb();
+  assert.equal((await db.session.staffSignIn(' manager ', `${DEMO.manager} `)).ok, true);
+  db.session.staffSignOut();
+  assert.equal((await db.session.staffSignIn('manager', DEMO.manager.toLowerCase())).ok, false, 'case still matters');
+});
+
+test('demo logins: the quick sign-in buttons use the documented demo accounts', async () => {
+  require('../app/shared/js/demo-logins.js');
+  const demo = globalThis.SE_DEMO_LOGINS;
+  const guide = fs.readFileSync(path.join(__dirname, '..', 'docs', 'front-guide.md'), 'utf8');
+  for (const a of demo.staff) {
+    assert.ok(guide.includes(a.password), `${a.username} matches docs/front-guide.md`);
+    const { db } = makeDb();
+    assert.equal((await db.session.staffSignIn(a.username, a.password)).ok, true, a.username);
+  }
+  const { db } = makeDb();
+  assert.equal((await db.session.signIn(demo.customer.email, demo.customer.password)).ok, true);
+  assert.equal(JSON.stringify(DATA.logins).includes(DEMO.manager), false, 'the data itself keeps only hashes');
 });

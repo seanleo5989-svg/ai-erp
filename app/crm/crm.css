@@ -28,6 +28,16 @@ body.admin { background: var(--bg); }
 .signin-note { font-size: var(--fs-xs); color: var(--muted); border-inline-start: 2px solid var(--line-strong); padding-inline-start: var(--sp-3); }
 .signin-foot a { color: var(--ink-2); font-size: var(--fs-sm); }
 .signin-credit { border-block-start: 1px solid var(--line); padding-block-start: var(--sp-3); }
+/* כניסה מהירה להדגמה (לבודקי הפרויקט) */
+.demo-box { display: grid; gap: var(--sp-2); padding: var(--sp-4); border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--bg-solid); }
+.demo-title { font-size: var(--fs-lg); font-weight: 800; }
+.signin-or { display: flex; align-items: center; gap: var(--sp-3); margin-block: var(--sp-2) var(--sp-3); font-size: var(--fs-xs); color: var(--muted); }
+.signin-or::before, .signin-or::after { content: ""; flex: 1; border-block-start: 1px solid var(--line); }
+.demo-lede { font-size: var(--fs-xs); color: var(--muted); }
+.demo-btns { display: grid; gap: var(--sp-2); margin-block-start: var(--sp-1); }
+.demo-btn { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-block-size: 3rem; padding-inline: 1.1rem; text-align: start; }
+.demo-name { font-weight: 700; font-size: var(--fs-sm); }
+.demo-about { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
 
 /* ---------- מבנה ---------- */
 .shell { display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); min-block-size: 100vh; }

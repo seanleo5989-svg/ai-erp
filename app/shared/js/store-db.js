@@ -523,7 +523,8 @@
         const lock = limiter.check(id);
         if (lock.locked) return { ok: false, locked: true, error: `יותר מדי ניסיונות. אפשר לנסות שוב בעוד ${Math.ceil(lock.retryInMs / 1000)} שניות.` };
         const acct = (((data.logins || {}).staff) || []).find((a) => a.username === user);
-        const ok = await Auth.verify(password, acct ? acct.cred : null);
+        // רווח בתחילת הסיסמה או בסופה (מקלדות טלפון מוסיפות לפעמים) לא נחשב. סיסמאות הצוות בלי רווחים
+        const ok = await Auth.verify(text(password), acct ? acct.cred : null);
         if (!acct || !ok || !data.roles.some((r) => r.id === acct.role)) { limiter.fail(id); return { ok: false, error: 'שם המשתמש או הסיסמה לא נכונים' }; }
         limiter.reset(id);
         sessionWrite({ ...sessionRead(), staffRole: acct.role, staffUser: acct.username });
