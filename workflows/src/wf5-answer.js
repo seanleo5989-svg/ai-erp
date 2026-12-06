@@ -25,8 +25,10 @@ function parse(v) {
 }
 const out = parse(raw.output);
 const sources = new Map((ctx.sources || []).map((s) => [s.id, s]));
+// סמלי המקור (📄 ו-📦) שמורים לשורת המקור שהקוד מוסיף. אם ה-AI כתב אותם בעצמו, הם נמחקים, כדי שלא יופיעו פעמיים
 let answer = str(out && out.answer)
   .replace(/^\s*(📄|📦)?\s*(לפי|מקור|source)\s*:.*$/gimu, '')
+  .replace(/[ \t]*(?:📄|📦)\uFE0F?/gu, '')
   .replace(/\n{3,}/gu, '\n\n')
   .trim();
 const sourceId = str(out && out.sourceDocId).trim().toUpperCase();

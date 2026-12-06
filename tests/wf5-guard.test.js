@@ -262,3 +262,15 @@ test('כמה הודעות בהרצה אחת: רק הראשונה מגיעה לח
   assert.equal(out[1].route, 'reply');
   assert.equal(out[1].kind, 'multi');
 });
+
+test('searchQuery: שאלה באנגלית מקבלת לחיפוש את מילות הנושא בעברית, ושאלה בעברית נשארת כמו שהיא', () => {
+  const en = one('What is your return policy?');
+  assert.equal(en.route, 'ask');
+  assert.equal(en.lang, 'en');
+  assert.match(en.searchQuery, /^החזרות והחלפות · What is your return policy\?$/u);
+  assert.equal(en.query, 'What is your return policy?');
+  assert.ok(en.prompt.includes('What is your return policy?') && !en.prompt.includes('החזרות'));
+  assert.equal(one('Do you sell headphones?').searchQuery, 'Do you sell headphones?');
+  const he = one('תוך כמה זמן מגיע משלוח?');
+  assert.equal(he.searchQuery, he.query);
+});

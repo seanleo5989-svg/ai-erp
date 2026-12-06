@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!--
+  Shon Electronics · מסמך מס להצגה ולהדפסה (הדמיה).
+  נפתח מ"מסמכים" בהזמנה במערכת הצוות, או מ"מסמכי מס" באזור האישי של הלקוח: ../invoice/#/SE-10245/40101
+  הנתונים נקראים מהנתונים של החנות שבדפדפן הזה. בלי שרת, בלי פונטים או סקריפטים חיצוניים.
+  המראה תואם את התבנית ש-n8n ממלא ומדפיס ל-PDF (templates/invoice.html, תהליך "תור הפקה").
+-->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>מסמך מס · Shon Electronics</title>
+<link rel="icon" href="../assets/logo-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../shared/css/tokens.css">
+<link rel="stylesheet" href="invoice.css">
+<script src="../shared/js/store-data.js" defer></script>
+<script src="../shared/js/auth-core.js" defer></script>
+<script src="../shared/js/store-db.js" defer></script>
+<script src="../shared/js/ui.js" defer></script>
+<script src="invoice.js" defer></script>
+</head>
+<body>
+<main id="main">
+  <div id="doc" class="sheet-host" aria-live="polite"><p class="loading">טוענים את המסמך…</p></div>
+</main>
+<noscript><p class="loading">כדי להציג את המסמך צריך JavaScript.</p></noscript>
+</body>
+</html>

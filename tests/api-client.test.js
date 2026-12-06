@@ -134,6 +134,22 @@ test('רשת שנפלה ומגבלת זמן', async () => {
   assert.ok(Date.now() - t0 < 1000);
 });
 
+test('לצ\'אט מגבלת זמן משלו (chatTimeoutMs), לשאר הפעולות המגבלה הרגילה', async () => {
+  const hang = (url, init) => new Promise((resolve, reject) => {
+    init.signal.addEventListener('abort', () => { const e = new Error('aborted'); e.name = 'AbortError'; reject(e); });
+  });
+  const c = api.createApiClient({ config: { ...CONFIG, timeoutMs: 40, chatTimeoutMs: 400 }, storage: memStorage(), session: memStorage(), fetchImpl: hang });
+  c.setBaseUrl(BASE);
+  let t0 = Date.now();
+  assert.equal((await c.publicCall('lead.create', {})).status, 'timeout');
+  const quick = Date.now() - t0;
+  t0 = Date.now();
+  assert.equal((await c.publicCall('chat', {})).status, 'timeout');
+  const chat = Date.now() - t0;
+  assert.ok(quick < 300, `quick=${quick}`);
+  assert.ok(chat >= 350, `chat=${chat}`);
+});
+
 test('מזהה שיחה לצ\'אט: קבוע ללשונית, בתבנית ש-WF13 מקבל, בלי קידומת', () => {
   const { c } = client(async () => reply(200, { ok: true }));
   const id = c.chatSessionId();

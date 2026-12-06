@@ -683,6 +683,7 @@ fieldset.field { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .chat-head h2 { font-size: var(--fs-lg); font-weight: 700; }
 .chat-log { overflow-y: auto; display: grid; align-content: start; gap: var(--sp-2); padding-inline-end: var(--sp-1); overscroll-behavior: contain; }
 .chat-msg { max-inline-size: 88%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); line-height: 1.55; overflow-wrap: anywhere; }
+.chat-msg p { white-space: pre-line; } /* שורת המקור ("📄 לפי: …") מגיעה מהשרת בשורה נפרדת */
 .chat-msg p + p { margin-block-start: var(--sp-1); }
 .chat-me { justify-self: end; background: var(--bg-raised); border: 1px solid var(--line); }
 .chat-bot { justify-self: start; background: var(--ok-bg); border: 1px solid var(--ok-line); }
@@ -728,6 +729,30 @@ fieldset.field { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .chat-quick.is-compact .chat-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-block-size: none; overscroll-behavior-inline: contain; }
 .chat-quick.is-compact .chat-chip { flex: none; white-space: nowrap; }
 .chat-quick.is-compact[data-view="topics"] .chat-quick-title { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* נציג אנושי: כפתור בראש החלון, פס מצב בזמן שיחה עם נציג, והודעות הנציג בצבע משלהן */
+.chat-quick[hidden], .chat-human-bar[hidden], .chat-human-btn[hidden], .chat-fab-news[hidden] { display: none; }
+.chat-head-actions { display: flex; align-items: center; gap: var(--sp-2); }
+.chat-human-btn {
+  display: inline-flex; align-items: center; gap: .35rem; min-block-size: 2.75rem; padding: .35rem .8rem;
+  border-radius: var(--r-pill); border: 1px solid var(--btn-edge); background: var(--bg-raised); color: var(--ink);
+  font-size: var(--fs-sm); font-weight: 700; white-space: nowrap;
+  transition: border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out);
+}
+.chat-human-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) { .chat-human-btn:hover { border-color: var(--gold); } }
+.chat-human-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); border: 1px solid var(--warn-line); background: var(--warn-bg);
+}
+.chat-human-state { font-size: var(--fs-sm); font-weight: 600; }
+.chat-human-end { min-block-size: 2.5rem; }
+.chat-staff { justify-self: start; background: var(--warn-bg); border: 1px solid var(--warn-line); }
+.chat-who { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-2); }
+.chat-offer { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block-start: var(--sp-2); }
+.chat-fab-news {
+  position: absolute; inset-block-start: -.3rem; inset-inline-end: -.3rem; inline-size: .95rem; block-size: .95rem;
+  border-radius: 50%; background: var(--bad); border: 2px solid var(--bg-solid);
+}
 @media (max-width: 29.99rem) {
   .chat-fab { inset-block-end: var(--sp-4); inset-inline-start: var(--sp-4); padding-inline: .9rem; }
   .chat-fab-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

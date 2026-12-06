@@ -106,6 +106,9 @@
     const session = safeStore(o.session);
     const fetchImpl = o.fetchImpl || (typeof fetch === 'function' ? (...args) => globalThis.fetch(...args) : null);
     const timeoutMs = Number(config.timeoutMs) > 0 ? Number(config.timeoutMs) : 8000;
+    // הצ'אט עובר דרך מודל שפה וחיפוש ב-Qdrant. ההודעה הראשונה בשיחה לוקחת לפעמים יותר מ-8 שניות (נמדד 8.4 ב-06.12)
+    // הערך נקבע ב-api-config.js (25 שניות). בלי הגדרה, הצ'אט מקבל את אותה מגבלה כמו שאר הפעולות
+    const chatTimeoutMs = Number(config.chatTimeoutMs) > 0 ? Number(config.chatTimeoutMs) : timeoutMs;
     const paths = { public: 'ai-erp-public', staff: 'ai-erp-staff', ...(isObj(config.paths) ? config.paths : {}) };
     const listeners = new Set();
     let last = { reached: false, status: 'idle', at: null, kind: '' };
@@ -151,7 +154,7 @@
       }
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       let timer = null;
-      const timeout = new Promise((resolve) => { timer = setTimeout(() => { if (ctrl) ctrl.abort(); resolve('timeout'); }, timeoutMs); });
+      const timeout = new Promise((resolve) => { timer = setTimeout(() => { if (ctrl) ctrl.abort(); resolve('timeout'); }, body && body.action === 'chat' ? chatTimeoutMs : timeoutMs); });
       let result;
       try {
         const work = (async () => {

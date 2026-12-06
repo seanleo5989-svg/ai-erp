@@ -1,0 +1,101 @@
+/* Shon Electronics · מסמך מס להדפסה (הדמיה). דף A4, RTL. המראה תואם את templates/invoice.html.
+   במסך: הדף במרכז על רקע אפור, עם פס פעולות. בהדפסה: רק הדף, בלי פס הפעולות ובלי צללים. */
+* { box-sizing: border-box; }
+html { color-scheme: light; }
+body {
+  margin: 0; background: #e9e7e1; color: #1f2937;
+  font-family: "Heebo", "Arial", sans-serif; font-size: 13px; line-height: 1.5;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1, h2, p, dl, dd { margin: 0; }
+.sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+a { color: #1e1b4b; font-weight: 600; }
+:focus-visible { outline: 3px solid #0891b2; outline-offset: 2px; }
+/* כותרת שמקבלת פוקוס בטעינה (לקורא מסך) אינה רכיב לחיצה, ולכן בלי מסגרת */
+[tabindex="-1"]:focus { outline: none; }
+
+.sheet-host { display: grid; justify-items: center; gap: 14px; padding: 20px 12px 40px; }
+.loading, .notice { max-inline-size: 36rem; margin: 15vh auto 0; padding: 24px; background: #fff; border-radius: 12px; text-align: center; }
+.notice { display: grid; gap: 10px; }
+.notice h1 { font-size: 22px; }
+
+/* פס פעולות (במסך בלבד) */
+.toolbar {
+  inline-size: min(210mm, 100%); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding: 10px 14px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+}
+.print-btn {
+  min-block-size: 44px; padding: 8px 18px; border: 0; border-radius: 999px; cursor: pointer;
+  background: #1e1b4b; color: #fff; font: inherit; font-weight: 700;
+}
+.print-btn:hover { background: #2e2a6b; }
+.toolbar-note { flex-basis: 100%; font-size: 12px; color: #4b5563; }
+
+/* הדף */
+.sheet {
+  position: relative; overflow: hidden; inline-size: 210mm; max-inline-size: 100%; min-block-size: 297mm;
+  padding: 16mm 16mm 26mm; background: #fff; box-shadow: 0 2px 14px rgba(0, 0, 0, .12);
+}
+.watermark {
+  position: absolute; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(50%, -50%) rotate(-28deg);
+  font-size: 64px; font-weight: 900; color: rgba(30, 27, 75, .05); white-space: nowrap; pointer-events: none;
+}
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12mm; }
+.brand { display: flex; gap: 12px; align-items: flex-start; }
+.brand-mark { flex: none; border-radius: 10px; }
+.brand-name { font-size: 24px; font-weight: 800; color: #1e1b4b; letter-spacing: .3px; line-height: 1.2; }
+.brand-meta { color: #4b5563; font-size: 12px; margin-block-start: 2px; }
+.doc-box { min-inline-size: 60mm; text-align: end; }
+.doc-title { font-size: 22px; font-weight: 800; color: #1e1b4b; line-height: 1.25; }
+.doc-number { font-size: 15px; font-weight: 700; color: #0e7490; }
+.copy-label { display: inline-block; margin-block-start: 4px; padding: 1px 10px; border: 1.5px solid #1e1b4b; border-radius: 999px; font-size: 11px; font-weight: 700; color: #1e1b4b; }
+.bar { block-size: 4px; margin-block: 8mm 6mm; border-radius: 2px; background: linear-gradient(to left, #0891b2, #1e1b4b); }
+
+.cols { display: flex; gap: 8mm; }
+.card { flex: 1; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; }
+.card h2, .paid h2 { margin-block-end: 6px; font-size: 12px; font-weight: 700; color: #6b7280; }
+.kv { display: flex; justify-content: space-between; gap: 8px; padding-block: 1px; }
+.kv dt { color: #6b7280; }
+.kv dd { font-weight: 600; text-align: end; }
+
+table.lines { inline-size: 100%; margin-block-start: 7mm; border-collapse: collapse; }
+table.lines th { padding: 8px 10px; background: #1e1b4b; color: #fff; font-size: 12px; font-weight: 700; text-align: start; }
+table.lines td { padding: 9px 10px; border-block-end: 1px solid #e5e7eb; vertical-align: top; }
+table.lines .n { inline-size: 9mm; text-align: center; }
+table.lines .amt { inline-size: 30mm; text-align: end; white-space: nowrap; }
+table.lines tr { break-inside: avoid; }
+.item { display: block; font-weight: 600; }
+.sku { display: block; font-size: 11px; color: #6b7280; }
+table.compact { margin-block-start: 0; }
+
+.under { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; margin-block-start: 5mm; }
+.note { font-size: 12px; color: #4b5563; }
+.totals { flex: none; inline-size: 82mm; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+.totals .kv { padding: 7px 12px; }
+.totals .kv + .kv { border-block-start: 1px solid #f1f5f9; }
+.totals .grand { background: #ecfeff; font-size: 15px; font-weight: 800; color: #1e1b4b; }
+.totals .grand dt { color: #1e1b4b; }
+.paid { margin-block-start: 8mm; }
+
+.foot {
+  position: absolute; inset-block-end: 12mm; inset-inline: 16mm; display: flex; justify-content: space-between; gap: 8mm;
+  padding-block-start: 4mm; border-block-start: 1px solid #e5e7eb; font-size: 10.5px; color: #6b7280;
+}
+
+/* מסך צר: הדף נשאר דף, והתוכן נשבר לעמודה אחת */
+@media (max-width: 760px) {
+  .sheet { inline-size: 100%; min-block-size: 0; padding: 18px 14px 70px; }
+  .top, .cols, .under { flex-direction: column; gap: 12px; }
+  .doc-box { text-align: start; min-inline-size: 0; }
+  .totals { inline-size: 100%; }
+  table.lines .amt { inline-size: auto; }
+  .foot { inset-inline: 14px; inset-block-end: 14px; flex-direction: column; gap: 2px; }
+}
+@media print {
+  @page { size: A4; margin: 0; }
+  body { background: #fff; }
+  .sheet-host { display: block; padding: 0; }
+  .toolbar { display: none; }
+  .sheet { box-shadow: none; inline-size: 210mm; min-block-size: 297mm; }
+}

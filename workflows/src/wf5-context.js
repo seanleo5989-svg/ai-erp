@@ -12,7 +12,12 @@ const num = (v, d, min, max) => {
   const n = Number(v);
   return Number.isFinite(n) && n >= min && n <= max ? n : d;
 };
-const MIN_SCORE = num(cfg.minScore, 0.45, 0, 1);
+// שני ספים (כויל מול 30 השיחות האמיתיות של 06.12): שאלות החנות קיבלו 0.45–0.60, ושאלות מחוץ לחנות עד 0.43.
+// שאלה עם מילת נושא של החנות (משלוח, החזרה, אחריות…) עוברת מ-minScoreTopic, כל השאר רק מ-minScore.
+// מעל הסף ה-AI עדיין עונה רק מתוך המקור, ו"בדיקת התשובה" פוסלת תשובה בלי מקור
+const TOPIC = /(משלוח|שליח|לוקר|איסוף|אספקה|החזר|להחזיר|החלפ|זיכוי|ביטול|לבטל|אחריות|תיקון|חשבונית|קבלה|מסמך מס|תשלום|תשלומים|אשראי|העברה בנקאית|מע"מ|מע״מ|הזמנה|ההזמנה|מעקב|פרטיות)/u;
+const topic = TOPIC.test(str(g.searchQuery || g.query));
+const MIN_SCORE = topic ? num(cfg.minScoreTopic, 0.33, 0, 1) : num(cfg.minScore, 0.45, 0, 1);
 const TOP_K = num(cfg.topK, 4, 1, 10);
 const MAX_TEXT = 1500;
 const safe = (s, n) => str(s).replace(/[<>]/gu, ' ').replace(/\s+\n/gu, '\n').trim().slice(0, n);
@@ -62,7 +67,7 @@ const picked = [...pol.hits, ...prod.hits]
   .slice(0, TOP_K);
 const best = Math.max(0, ...[...pol.hits, ...prod.hits].map((h) => h.score));
 
-const base = { ...g, bestScore: Math.round(best * 1000) / 1000, minScore: MIN_SCORE };
+const base = { ...g, bestScore: Math.round(best * 1000) / 1000, minScore: MIN_SCORE, topic };
 if (!picked.length) {
   if (pol.failed && prod.failed) {
     return [{ json: { ...base, hasContext: false, kind: 'error', reply: he ? 'יש תקלה זמנית בחיפוש המידע. אפשר לנסות שוב בעוד כמה דקות, או לכתוב /human לנציג.' : 'Our information search has a temporary problem. Please try again in a few minutes, or type /human for an agent.', sources: [], context: '' } }];

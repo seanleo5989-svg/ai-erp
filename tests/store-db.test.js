@@ -194,3 +194,28 @@ test('status: shipping closes the packing task and adds tracking', () => {
   const open = db.tasks().filter((t) => t.related && t.related.id === order.id && t.status !== 'done');
   assert.equal(open.length, 0, 'no open tasks left for a shipped order');
 });
+
+test('live chat: handoff opens a chat with the transcript and a task, staff replies, customer closes', () => {
+  const storage = memory();
+  const db = makeDb(storage);
+  const sid = 'web:wtest1234abcd';
+  assert.equal(db.openChat({ sessionId: 'bad id!' }).ok, false);
+  assert.equal(db.openChat({ sessionId: sid, email: 'not-an-email' }).ok, false);
+  const r = db.openChat({ sessionId: sid, name: 'נועה', transcript: [{ from: 'customer', text: 'אפשר להחזיר?' }, { from: 'bot', text: 'אין לי מידע מדויק' }, { from: 'hacker', text: 'x' }] });
+  assert.equal(r.ok, true);
+  assert.match(r.chat.id, /^C-\d{4}$/u);
+  assert.equal(r.chat.status, 'waiting');
+  assert.deepEqual(r.chat.messages.map((m) => m.from), ['customer', 'bot', 'system']);
+  assert.equal(db.openChat({ sessionId: sid }).existing, true, 'one open chat per session');
+  const task = db.tasks().find((t) => t.related && t.related.type === 'chat' && t.related.id === r.chat.id);
+  assert.ok(task && task.status === 'open' && task.priority === 'high');
+  assert.equal(db.chatSay(r.chat.id, { from: 'customer', sessionId: 'web:other12345', text: 'hi' }).ok, false, 'other session cannot write');
+  assert.equal(db.chatSay(r.chat.id, { from: 'staff', text: 'שלום, כאן הצוות', by: 'sales' }).chat.status, 'active');
+  assert.equal(db.chatSay(r.chat.id, { from: 'customer', sessionId: sid, text: 'תודה' }).ok, true);
+  const again = makeDb(storage);
+  assert.equal(again.chatBySession(sid).messages.length, 5, 'persisted');
+  assert.equal(again.closeChat(r.chat.id, 'customer').chat.status, 'closed');
+  assert.equal(again.chatBySession(sid), null);
+  assert.equal(again.tasks().find((t) => t.id === task.id).status, 'done');
+  assert.equal(again.chatSay(r.chat.id, { from: 'staff', text: 'עוד משהו' }).ok, false);
+});

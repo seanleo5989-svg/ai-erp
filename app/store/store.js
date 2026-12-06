@@ -1382,12 +1382,15 @@
     const docs = o.documents.length
       ? el('div', { class: 'table-wrap' }, el('table', { class: 'table' },
         el('caption', { class: 'sr-only' }, 'מסמכי מס'),
-        el('thead', {}, el('tr', {}, ['מסמך', 'מספר', 'תאריך', 'סכום'].map((h, i) => el('th', { scope: 'col', class: i === 3 ? 'end' : null }, h)))),
+        el('thead', {}, el('tr', {}, ['מסמך', 'מספר', 'תאריך', 'סכום', 'צפייה'].map((h, i) => el('th', { scope: 'col', class: i === 3 ? 'end' : null }, h)))),
         el('tbody', {}, o.documents.map((d) => el('tr', {},
           el('td', {}, UI.icon('doc', 'cell-icon'), d.type),
           el('td', {}, ltr(d.number, 'mono')),
           el('td', { class: 'num' }, UI.date(d.issuedAt)),
-          el('td', { class: 'num end' }, UI.money(d.amount)))))))
+          el('td', { class: 'num end' }, UI.money(d.amount)),
+          // המסמך המלא להדפסה (הדמיה): app/invoice/. פתוח רק לבעל ההזמנה ולצוות
+          el('td', {}, el('a', { href: `../invoice/#/${encodeURIComponent(o.id)}/${encodeURIComponent(d.number)}`, target: '_blank', rel: 'noopener' },
+            'הצגה והדפסה', el('span', { class: 'sr-only' }, ` של ${d.type} ${d.number} (נפתח בלשונית חדשה)`))))))))
       : el('p', { class: 'muted' }, o.payment.status === 'pending' ? 'החשבונית תופק אחרי התשלום.' : 'אין מסמכים להזמנה הזאת.');
     const ps = payState(o);
     const payBox = ps.action && o.status === 'received'
@@ -1859,6 +1862,8 @@
     updateCartBadge();
     updateAccountLink();
     if (muting) return;
+    // הודעות הצ'אט עם הנציג לא משנות את העמוד, ולכן לא מציירים אותו מחדש
+    if (change && change.type === 'chat') return;
     if (change && change.type === 'cart' && current.name !== 'cart') {
       if (current.name === 'checkout' && checkoutRefresh) checkoutRefresh();
       return;
@@ -1912,11 +1917,46 @@
     const hint = el('p', { id: 'chat-hint', class: 'chat-hint' }, 'עונה עוזר אוטומטי לפי המידע של החנות, ויכול לטעות. לא לכתוב כאן פרטי כרטיס אשראי.');
     const title = el('h2', { id: 'chat-title', tabindex: '-1' }, 'צריכים עזרה?');
     const close = el('button', { type: 'button', class: 'icon-btn chat-close', 'aria-label': 'סגירת הצ\'אט' }, UI.icon('close'));
+    // "נציג אנושי": כפתור קבוע בראש החלון. קודם שואלים "להעביר?", ואז השיחה עוברת לתיבת "צ'אט חי" במערכת הצוות (CRM)
+    const humanBtn = el('button', { type: 'button', class: 'chat-human-btn' }, el('span', { 'aria-hidden': 'true' }, '🙋'), el('span', {}, 'נציג אנושי'));
+    const humanState = el('p', { class: 'chat-human-state', role: 'status' });
+    const endHuman = el('button', { type: 'button', class: 'btn btn-ghost btn-sm chat-human-end' }, 'סיום השיחה עם הנציג');
+    const humanBar = el('div', { class: 'chat-human-bar', hidden: true }, humanState, endHuman);
+    const fabNews = el('span', { class: 'chat-fab-news', hidden: true }, el('span', { class: 'sr-only' }, 'הודעה חדשה מנציג'));
+    fab.append(fabNews);
     const panel = el('section', { id: 'chat-panel', class: 'chat-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'chat-title', hidden: true },
-      el('header', { class: 'chat-head' }, title, close), quick, log, status, form, hint);
+      el('header', { class: 'chat-head' }, title, el('div', { class: 'chat-head-actions' }, humanBtn, close)), humanBar, quick, log, status, form, hint);
+    const HINT_BOT = hint.textContent;
+    const HINT_HUMAN = 'ההודעות מגיעות לצוות החנות במערכת הצוות (הדגמה בדפדפן הזה). לא לכתוב כאן פרטי כרטיס אשראי.';
     let greeted = false;
     let busy = false;
     let sent = false;
+    let humanId = null; // מזהה השיחה עם הנציג (C-0201) כשהשיחה אצל נציג
+    let shown = 0; // כמה הודעות מהשיחה עם הנציג כבר מוצגות ביומן
+    const history = []; // ההודעות עם העוזר, כדי שהנציג יראה מה נשאל לפני ההעברה
+    // ההודעה שבה העוזר מציע נציג. אחריה מוצגים כפתורי "כן" ו"לא"
+    const OFFER = /להעביר לנציג\?|להעביר\?|pass you to an agent\?|Shall I pass/u;
+
+    /* מזהה השיחה בלשונית הזאת: אותו מזהה שנשלח לשרת, ובלי חיבור מזהה מקומי. ככה רענון העמוד מחזיר לשיחה עם הנציג */
+    function chatSid() {
+      if (api) return `web:${api.chatSessionId()}`;
+      let id = '';
+      try { id = window.sessionStorage.getItem('aierp.chat.local') || ''; } catch (error) { id = ''; }
+      if (!/^[A-Za-z0-9_-]{8,64}$/u.test(id)) {
+        id = `l${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
+        try { window.sessionStorage.setItem('aierp.chat.local', id); } catch (error) { /* בלי sessionStorage השיחה לא תשוחזר אחרי רענון */ }
+      }
+      return `web:${id}`;
+    }
+    /* בטלגרם כותבים /human. באתר יש כפתור, ולכן מחליפים את ההנחיה בתשובות של השרת */
+    function webText(s) {
+      return String(s)
+        .replace(/או לכתוב \/human לנציג/gu, 'או ללחוץ על "נציג אנושי" בראש החלון')
+        .replace(/לנציג אנושי כותבים \/human( בכל שלב)?/gu, 'לנציג אנושי לוחצים על "נציג אנושי" בראש החלון')
+        .replace(/,? ?or type \/human for an agent/giu, ', or press "נציג אנושי" at the top of the chat')
+        .replace(/For a human agent, type \/human( at any time)?/giu, 'For a human agent, press "נציג אנושי" at the top of the chat')
+        .replace(/\/human/gu, '"נציג אנושי"');
+    }
 
     function contactLink() {
       return el('a', { href: contactHref, on: { click: () => setOpen(false, false) } }, 'לטופס יצירת הקשר');
@@ -1928,10 +1968,18 @@
         el('p', { dir: 'auto' }, body), extra || null);
       log.append(msg);
       log.scrollTop = log.scrollHeight;
+      if (!humanId && (who === 'me' || who === 'bot')) history.push({ from: who === 'me' ? 'customer' : 'bot', text: body });
       return msg;
     }
+    function addStaffMsg(m) {
+      const msg = el('div', { class: 'chat-msg chat-staff' },
+        el('p', { class: 'chat-who' }, el('span', { 'aria-hidden': 'true' }, '🙋 '), 'נציג החנות', el('span', { class: 'sr-only' }, ': ')),
+        el('p', { dir: 'auto' }, m.text));
+      log.append(msg);
+      log.scrollTop = log.scrollHeight;
+    }
     function unavailable(message) {
-      addMsg('sys', message || 'הצ\'אט לא זמין כרגע.', el('p', {}, 'אפשר להשאיר פרטים, ונחזור אליך: ', contactLink()));
+      addMsg('sys', message || 'העוזר האוטומטי לא זמין כרגע.', el('p', {}, 'אפשר ללחוץ "נציג אנושי" ולכתוב לצוות, או להשאיר פרטים: ', contactLink()));
     }
 
     /* כפתורי הנושא. בזמן המתנה לתשובה הם aria-disabled ולא disabled, כדי שהפוקוס יישאר על הכפתור שנלחץ */
@@ -1953,12 +2001,14 @@
     }
     function showQuick(view, focusKey) {
       const ready = api && api.isConfigured();
-      const v = ready ? view : 'demo';
+      // אישור המעבר לנציג עובד גם בלי חיבור לשרת: השיחה עם הנציג נשמרת במערכת הצוות שבדפדפן
+      const v = ready || view === 'confirm' ? view : 'demo';
       quick.dataset.view = v;
       UI.clear(chips);
       if (v === 'demo') {
         quickTitle.textContent = 'בינתיים, המידע באתר';
-        CHAT_TOPICS.filter((t) => t.href).forEach((t) => chips.append(demoLink(t)));
+        CHAT_TOPICS.filter((t) => t.href && t.key !== 'agent').forEach((t) => chips.append(demoLink(t)));
+        chips.append(chipButton('agent', chipFace('🙋', 'נציג אנושי'), () => showQuick('confirm', 'no')));
       } else if (v === 'faq') {
         quickTitle.textContent = 'שאלות נפוצות';
         chips.append(chipButton('back', [UI.icon('chev-prev'), el('span', {}, 'חזרה לנושאים')], () => showQuick('topics', 'faq'), 'chat-chip-back'));
@@ -1967,7 +2017,7 @@
         // "נציג" פותח משימה אמיתית לצוות, ולכן קודם שואלים. הפוקוס עובר ל"לא", האפשרות שלא משנה כלום
         quickTitle.textContent = 'להעביר את השיחה לנציג אנושי?';
         chips.append(
-          chipButton('yes', 'כן, להעביר', () => { showQuick('topics', 'agent'); sendMessage('נציג'); }, 'chat-chip-yes'),
+          chipButton('yes', 'כן, להעביר', () => { showQuick('topics'); startHuman(); }, 'chat-chip-yes'),
           chipButton('no', 'לא', () => showQuick('topics', 'agent')));
       } else {
         quickTitle.textContent = 'בחרו נושא או כתבו שאלה';
@@ -2009,14 +2059,97 @@
       status.textContent = '';
       setBusy(false);
       if (r.ok && typeof r.reply === 'string') {
+        if (r.handoff) {
+          // השרת פתח משימה לצוות. באתר השיחה ממשיכה מול נציג, בתיבת "צ'אט חי" של מערכת הצוות
+          openHuman(true);
+          return r;
+        }
+        const reply = webText(r.reply);
         const meta = [];
         if (Array.isArray(r.source) && r.source.length) meta.push(el('p', { class: 'chat-src' }, 'מקור: ', el('bdi', {}, r.source.join(', '))));
-        if (r.handoff) meta.push(el('p', { class: 'chat-src' }, 'הפנייה הועברה לנציג אנושי.'));
-        addMsg('bot', r.reply, meta.length ? meta : null);
+        if (OFFER.test(reply)) meta.push(offerButtons());
+        addMsg('bot', reply, meta.length ? meta : null);
       } else if (r.status === 'invalid' || r.status === 'rate_limited') {
         addMsg('sys', r.message);
       } else {
         unavailable();
+      }
+      return r;
+    }
+
+    /* העוזר שאל "להעביר לנציג?": כן ולא בתוך ההודעה עצמה */
+    function offerButtons() {
+      const box = el('div', { class: 'chat-offer', role: 'group', 'aria-label': 'להעביר לנציג?' });
+      const done = () => { box.remove(); input.focus(); };
+      box.append(
+        el('button', { type: 'button', class: 'chat-chip chat-chip-yes', on: { click: () => { if (busy) return; box.remove(); startHuman(); } } }, '🙋 כן, לנציג אנושי'),
+        el('button', { type: 'button', class: 'chat-chip', on: { click: () => { done(); addMsg('sys', 'בסדר. אפשר להמשיך לשאול כאן.'); } } }, 'לא, תודה'));
+      return box;
+    }
+
+    /* מעבר לנציג. עם חיבור: גם השרת פותח משימה לצוות (כמו "נציג" בטלגרם). בכל מקרה השיחה נפתחת בתיבת "צ'אט חי" של מערכת הצוות */
+    async function startHuman() {
+      if (busy || humanId) return;
+      if (api && api.isConfigured()) {
+        const r = await sendMessage('נציג');
+        if (!humanId) openHuman(Boolean(r && r.ok));
+      } else {
+        addMsg('me', 'נציג אנושי');
+        openHuman(false);
+      }
+    }
+    function openHuman(serverTask) {
+      const me = db.session.customer();
+      const r = db.openChat({
+        sessionId: chatSid(), transcript: history, customerId: me ? me.id : null,
+        reason: 'הלקוח ביקש נציג אנושי בצ\'אט באתר',
+      });
+      if (!r.ok) { addMsg('sys', r.error || 'לא הצלחנו להעביר לנציג. אפשר לנסות שוב, או לכתוב לנו: ', contactLink()); return; }
+      humanId = r.chat.id;
+      shown = r.existing ? 0 : r.chat.messages.length;
+      setHumanMode(true);
+      if (!r.existing) {
+        addMsg('sys', `העברנו את השיחה לנציג אנושי ✅ מספר השיחה ${r.chat.id}. נציג מהצוות יענה כאן, ואפשר כבר לכתוב לו.`,
+          serverTask ? el('p', { class: 'chat-src' }, 'נפתחה גם משימה לצוות במערכת.') : null);
+      }
+      syncHuman(false);
+      input.focus();
+    }
+    function setHumanMode(on) {
+      panel.classList.toggle('is-human', on);
+      quick.hidden = on;
+      humanBtn.hidden = on;
+      humanBar.hidden = !on;
+      title.textContent = on ? 'שיחה עם נציג' : 'צריכים עזרה?';
+      hint.textContent = on ? HINT_HUMAN : HINT_BOT;
+      const ready = api && api.isConfigured();
+      form.hidden = on ? false : !ready;
+      hint.hidden = on ? false : !ready;
+    }
+    /* מציג את מה שנוסף לשיחה מאז הפעם הקודמת: הודעות הנציג (גם מלשונית אחרת), ההודעות של הלקוח והודעות המערכת */
+    function syncHuman(notify) {
+      if (!humanId) return;
+      const c = db.chat(humanId);
+      if (!c) { humanId = null; setHumanMode(false); showQuick('topics'); return; }
+      const fresh = c.messages.slice(shown);
+      shown = c.messages.length;
+      let staffNew = false;
+      fresh.forEach((m) => {
+        if (m.from === 'staff') { addStaffMsg(m); staffNew = true; }
+        else if (m.from === 'customer') addMsg('me', m.text);
+        else if (m.from === 'bot') addMsg('bot', m.text);
+        else addMsg('sys', m.text);
+      });
+      const state = c.status === 'waiting'
+        ? `שיחה ${c.id} · ממתינים לנציג`
+        : c.status === 'active' ? `שיחה ${c.id} · נציג בשיחה` : `שיחה ${c.id} · הסתיימה`;
+      if (humanState.textContent !== state) humanState.textContent = state;
+      if (staffNew && notify !== false && panel.hidden) fabNews.hidden = false;
+      if (c.status === 'closed') {
+        humanId = null;
+        setHumanMode(false);
+        showQuick('topics');
+        addMsg('sys', api && api.isConfigured() ? 'השיחה עם הנציג הסתיימה. אפשר להמשיך לשאול את העוזר.' : 'השיחה עם הנציג הסתיימה.');
       }
     }
 
@@ -2025,6 +2158,14 @@
       fab.setAttribute('aria-expanded', String(open));
       document.body.classList.toggle('chat-open', open);
       if (!open) { if (returnFocus !== false) fab.focus(); return; }
+      fabNews.hidden = true;
+      if (humanId) {
+        // השיחה אצל נציג: בלי כפתורי נושא, ישר לשדה ההודעה
+        setHumanMode(true);
+        const touchNow = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        if (touchNow) title.focus(); else input.focus();
+        return;
+      }
       const ready = api && api.isConfigured();
       form.hidden = !ready;
       hint.hidden = !ready;
@@ -2049,11 +2190,41 @@
       e.preventDefault();
       if (busy) return;
       const message = input.value.trim();
-      if (!message) { status.textContent = 'כתבו שאלה לפני ששולחים.'; input.focus(); return; }
+      if (!message) { status.textContent = humanId ? 'כתבו הודעה לנציג לפני ששולחים.' : 'כתבו שאלה לפני ששולחים.'; input.focus(); return; }
+      if (humanId) {
+        // אצל נציג ההודעה לא עוברת לעוזר האוטומטי. היא נשמרת בשיחה, ומופיעה ביומן דרך syncHuman
+        const r = db.chatSay(humanId, { from: 'customer', text: message, sessionId: chatSid() });
+        if (r.ok) { input.value = ''; status.textContent = ''; } else status.textContent = r.error || 'ההודעה לא נשלחה. אפשר לנסות שוב.';
+        input.focus();
+        return;
+      }
       input.value = '';
       await sendMessage(message);
       input.focus();
     });
+    humanBtn.addEventListener('click', () => { if (!busy && !humanId) showQuick('confirm', 'no'); });
+    endHuman.addEventListener('click', () => {
+      if (!humanId) return;
+      db.closeChat(humanId, 'customer');
+      const first = chips.querySelector('button, a');
+      if (first) first.focus(); else title.focus();
+    });
+    // הודעות חדשות מהנציג: מאותה לשונית או ממערכת הצוות בלשונית אחרת (אירוע storage)
+    db.onChange((change) => {
+      if (!humanId) return;
+      if (change && (change.type === 'chat' || change.type === 'external')) syncHuman(true);
+    });
+
+    // רענון עמוד באמצע שיחה עם נציג: חוזרים לאותה שיחה
+    const resume = db.chatBySession(chatSid());
+    if (resume) {
+      humanId = resume.id;
+      shown = 0;
+      greeted = true;
+      sent = true;
+      setHumanMode(true);
+      syncHuman(false);
+    }
 
     document.body.append(panel, fab);
   }

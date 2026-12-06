@@ -252,6 +252,7 @@
       payments,
       processedTx,
       tickets,
+      chats: [],
       tasks,
       automations,
       counters: {
@@ -259,6 +260,7 @@
         invoice: invoiceNo,
         customer: customers.length,
         ticket: 3100 + tickets.length,
+        chat: 200,
         task: 500 + tasks.length,
         automation: 900 + automations.length,
         payment: payments.length,
@@ -884,6 +886,73 @@
       return { ok: true, ticket: clone(ticket) };
     }
 
+    /* ---------- צ'אט חי: שיחה מהצ'אט באתר שעוברת לנציג אנושי ----------
+       הלקוח לוחץ "נציג אנושי" בצ'אט ← נפתחת שיחה (C-0201) עם התמליל עד עכשיו, ומשימה לצוות המכירות והשירות.
+       הנציג עונה ממסך "פניות שירות" ב-CRM, והתשובה מופיעה ללקוח בחלון הצ'אט (אותו דפדפן: localStorage + אירוע storage).
+       לא צריך חשבון באתר. שם ומייל לא חובה. במצב הדגמה זו סימולציה: אין שליחה החוצה */
+    const CHAT_FROM = new Set(['customer', 'bot', 'staff', 'system']);
+    function chatsOf(next) { if (!Array.isArray(next.chats)) next.chats = []; if (!next.counters.chat) next.counters.chat = 200; return next.chats; }
+    function openChat(input) {
+      const p = input || {};
+      const sessionId = text(p.sessionId).slice(0, 120);
+      if (!/^[A-Za-z0-9:._-]{4,120}$/u.test(sessionId)) return { ok: false, error: 'השיחה לא מזוהה' };
+      const next = clone(state);
+      const chats = chatsOf(next);
+      const open = chats.find((c) => c.sessionId === sessionId && c.status !== 'closed');
+      if (open) return { ok: true, chat: clone(open), existing: true };
+      const email = text(p.email).toLowerCase();
+      if (email && !validEmail(email)) return { ok: false, errors: { email: 'כתובת המייל לא תקינה' } };
+      const at = now().toISOString();
+      const id = nextId(next, 'chat', 'C-', 4);
+      const transcript = (Array.isArray(p.transcript) ? p.transcript : [])
+        .filter((m) => m && CHAT_FROM.has(m.from) && text(m.text))
+        .slice(-12)
+        .map((m) => ({ from: m.from, at, text: text(m.text).slice(0, 1000) }));
+      const customer = p.customerId ? next.customers.find((c) => c.id === p.customerId) : null;
+      const chat = {
+        id, sessionId, status: 'waiting', createdAt: at,
+        name: text(p.name).slice(0, 60) || (customer ? customer.name : ''),
+        email: email || (customer ? customer.email : ''),
+        customerId: customer ? customer.id : null,
+        reason: text(p.reason).slice(0, 120) || 'הלקוח ביקש נציג אנושי',
+        messages: transcript.concat([{ from: 'system', at, text: 'השיחה הועברה לנציג אנושי' }]),
+      };
+      chats.unshift(chat);
+      next.chats = chats.slice(0, 100);
+      addTaskTo(next, { title: `לענות בצ'אט ${id}${chat.name ? ` (${chat.name})` : ''}`, role: 'sales', priority: 'high', related: { type: 'chat', id } });
+      log(next, 'support-agent', 'warning', `שיחת צ'אט ${id} הועברה לנציג אנושי: ${chat.reason}`, id);
+      commit(next, { type: 'chat', id });
+      return { ok: true, chat: clone(chat) };
+    }
+    function chatSay(id, input) {
+      const p = input || {};
+      const body = text(p.text).slice(0, 1000);
+      if (body.length < 1) return { ok: false, errors: { text: 'ההודעה ריקה' } };
+      const next = clone(state);
+      const chat = chatsOf(next).find((c) => c.id === id);
+      if (!chat) return { ok: false, error: 'השיחה לא נמצאה' };
+      if (chat.status === 'closed') return { ok: false, error: 'השיחה הסתיימה' };
+      const from = p.from === 'staff' ? 'staff' : 'customer';
+      if (from === 'customer' && text(p.sessionId) !== chat.sessionId) return { ok: false, error: 'אין הרשאה לשיחה הזאת' };
+      chat.messages.push({ from, at: now().toISOString(), text: body, by: from === 'staff' ? text(p.by) || 'staff' : undefined });
+      if (from === 'staff') chat.status = 'active';
+      commit(next, { type: 'chat', id });
+      return { ok: true, chat: clone(chat) };
+    }
+    function closeChat(id, by) {
+      const next = clone(state);
+      const chat = chatsOf(next).find((c) => c.id === id);
+      if (!chat) return { ok: false, error: 'השיחה לא נמצאה' };
+      if (chat.status === 'closed') return { ok: true, chat: clone(chat) };
+      const at = now().toISOString();
+      chat.status = 'closed';
+      chat.closedAt = at;
+      chat.messages.push({ from: 'system', at, text: by === 'customer' ? 'הלקוח סיים את השיחה' : 'הנציג סיים את השיחה' });
+      next.tasks.forEach((t) => { if (t.related && t.related.type === 'chat' && t.related.id === id && t.status !== 'done') t.status = 'done'; });
+      commit(next, { type: 'chat', id });
+      return { ok: true, chat: clone(chat) };
+    }
+
     function setTicketStatus(id, status) {
       if (!TICKET_STATUS[status]) return { ok: false, error: 'סטטוס לא מוכר' };
       const next = clone(state);
@@ -993,6 +1062,12 @@
       openTicket,
       replyTicket,
       setTicketStatus,
+      chats: () => clone(Array.isArray(state.chats) ? state.chats : []),
+      chat: (id) => clone((Array.isArray(state.chats) ? state.chats : []).find((c) => c.id === id) || null),
+      chatBySession: (sessionId) => clone((Array.isArray(state.chats) ? state.chats : []).find((c) => c.sessionId === sessionId && c.status !== 'closed') || null),
+      openChat,
+      chatSay,
+      closeChat,
       addTask,
       setTaskStatus,
       updateCustomer,

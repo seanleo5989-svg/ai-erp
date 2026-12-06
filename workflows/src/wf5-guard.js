@@ -30,7 +30,7 @@ const T = {
     empty: 'כרגע אפשר לכתוב לנו רק בטקסט.',
     tooLong: 'ההודעה ארוכה מדי. אפשר לכתוב עד 1,000 תווים ולשלוח שוב.',
     rate: 'נשלחו הרבה הודעות בזמן קצר. אפשר לנסות שוב בעוד כמה דקות.',
-    card: '⚠️ לא שולחים כאן מספרי כרטיס אשראי. הסתרנו את המספר בשיחה ולא נשתמש בו.',
+    card: '\u26A0\uFE0F לא שולחים כאן מספרי כרטיס אשראי. הסתרנו את המספר בשיחה ולא נשתמש בו.',
     reset: 'השיחה התחילה מחדש ✅ מחקנו את ההודעות שנשמרו מהשיחה הזאת. במה אפשר לעזור?',
     unknownCmd: 'לא מכירים את הפקודה הזאת. אפשר לכתוב שאלה במילים, או /start לתפריט.',
     blocked: 'אני עונה רק על שאלות שירות של Shon Electronics: הזמנות, משלוחים, החזרות, אחריות ותשלום. במה מהם אפשר לעזור?',
@@ -52,7 +52,7 @@ const T = {
     empty: 'For now we can only read text messages.',
     tooLong: 'That message is too long. Please keep it under 1,000 characters.',
     rate: 'Too many messages in a short time. Please try again in a few minutes.',
-    card: "⚠️ Please don't send card numbers here. We hid the number in this chat and won't use it.",
+    card: "\u26A0\uFE0F Please don't send card numbers here. We hid the number in this chat and won't use it.",
     reset: 'Fresh start ✅ We deleted the saved messages from this chat. How can we help?',
     unknownCmd: "We don't know that command. Type a question, or /start for the menu.",
     blocked: 'I can only help with Shon Electronics service questions: orders, shipping, returns, warranty and payment. Which one can I help with?',
@@ -116,7 +116,7 @@ function clean(raw) {
   return str(raw)
     .normalize('NFC')
     .replace(/\r\n?/gu, '\n')
-    .replace(/[\u0000-\u0008\u000B-\u001F\u007F​-‏‪-‮⁦-⁩]/gu, '')
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/gu, '')
     .replace(/[ \t]+/gu, ' ')
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
@@ -142,7 +142,7 @@ function decide(j, index) {
   const raw = clean(j.text);
   // שפת התשובה: עברית, אלא אם כתבו באנגלית. פקודה, מייל, מספר הזמנה ומק"ט לא נחשבים
   const words = raw.replace(/^\/[a-z]+(@\w+)?/iu, ' ').replace(new RegExp(EMAIL.source, 'gu'), ' ').replace(/\b(SE|ORD)-[A-Z0-9-]+/giu, ' ');
-  const lang = /[֐-׿]/u.test(words) ? 'he' : /[A-Za-z]{2,}/u.test(words) ? 'en' : 'he';
+  const lang = /[\u0590-\u05FF]/u.test(words) ? 'he' : /[A-Za-z]{2,}/u.test(words) ? 'en' : 'he';
   const base = { sessionId: sid, channel, lang, text: '', route: 'reply', kind: '', reply: '', handoff: false, handoffReason: '', priority: 'Normal', warning: '', offer: false, offerReason: '', email: '', orderId: '', query: '', prompt: '' };
   const reply = (kind, text, extra) => ({ ...base, kind, reply: text, ...(extra || {}) });
 
@@ -237,7 +237,28 @@ function decide(j, index) {
   delete st.order;
 
   const query = button && button.ask ? button.ask : text;
-  return { ...base, route: 'ask', kind: 'question', query, prompt: '<customer>\n' + query + '\n</customer>' };
+  return { ...base, route: 'ask', kind: 'question', query, searchQuery: searchText(query, lang), prompt: '<customer>\n' + query + '\n</customer>' };
+}
+
+// המדיניות ב-Qdrant כתובה בעברית, ושאלה באנגלית מקבלת ציון נמוך מדי (0.23 בהרצה של 06.12).
+// לחיפוש בלבד מוסיפים לשאלה באנגלית את מילות הנושא בעברית. ה-AI עדיין רואה את השאלה המקורית ועונה באנגלית
+const EN_TOPICS = [
+  [/\b(return|returns|returning|exchange|send (it )?back)\b/iu, 'החזרות והחלפות'],
+  [/\brefund/iu, 'החזר כספי וזיכוי'],
+  [/\b(ship|shipping|shipment|deliver|delivery|courier)\b/iu, 'משלוחים וזמני אספקה'],
+  [/\blocker/iu, 'משלוח ללוקר'],
+  [/\bpick ?up\b/iu, 'נקודת איסוף'],
+  [/\b(warrant|guarantee|repair|broken|defect)/iu, 'אחריות ותיקונים'],
+  [/\b(invoice|receipt|vat)\b/iu, 'חשבונית מס וקבלה'],
+  [/\b(pay|payment|payments|installment|installments|credit card|bit)\b/iu, 'תשלום ותשלומים'],
+  [/\bcancel/iu, 'ביטול הזמנה'],
+  [/\b(order|track|tracking)\b/iu, 'הזמנה ומעקב'],
+  [/\b(privacy|personal data)\b/iu, 'פרטיות'],
+];
+function searchText(query, lang) {
+  if (lang !== 'en') return query;
+  const he = EN_TOPICS.filter(([re]) => re.test(query)).map(([, words]) => words);
+  return he.length ? he.join(', ') + ' · ' + query : query;
 }
 
 return $input.all().map((item, index) => {

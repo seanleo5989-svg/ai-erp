@@ -8,5 +8,6 @@
     baseUrl: 'https://YOUR-N8N-INSTANCE.app.n8n.cloud/webhook',
     paths: Object.freeze({ public: 'ai-erp-public', staff: 'ai-erp-staff' }),
     timeoutMs: 8000,
+    chatTimeoutMs: 25000, // הצ'אט (מודל שפה) מקבל יותר זמן משאר הפעולות
   });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

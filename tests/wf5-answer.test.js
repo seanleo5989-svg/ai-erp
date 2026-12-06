@@ -54,9 +54,11 @@ test('שני החיפושים נכשלו: הודעת תקלה, לא "אין מי
   assert.match(c.reply, /תקלה זמנית/u);
 });
 
-test('הסף ניתן לשינוי ב"הגדרות"', () => {
+test('שני הספים ניתנים לשינוי ב"הגדרות"', () => {
   const low = hit('POL-FAQ', 'שאלות נפוצות', 'כללי', 'טקסט', 0.31);
-  assert.equal(context([low], [{}], { minScore: 0.3, topK: 4 }).hasContext, true);
+  assert.equal(context([low], [{}], { minScore: 0.45, minScoreTopic: 0.3, topK: 4 }).hasContext, true);
+  const other = { ...GUARD, query: 'מה השעה?', searchQuery: 'מה השעה?' };
+  assert.equal(context([low], [{}], { minScore: 0.3, minScoreTopic: 0.9, topK: 4 }, other).hasContext, true);
 });
 
 test('יש קטעים: רק מעל הסף, ממוינים, עם מזהה מקור, ובלי תגיות מתוך הטקסט', () => {
@@ -137,4 +139,38 @@ test('אנגלית: "אין מידע" ושורת מקור באנגלית', () =>
   assert.match(context([{}], [{}], SETTINGS, g).reply, /don't have accurate information/u);
   const a = answer(context([SHIPPING], [{}], SETTINGS, g), { output: { answer: 'Yes, 2–4 business days.', sourceDocId: 'POL-SHIPPING', confident: true } });
   assert.match(a.reply, /📄 Source: משלוחים$/u);
+});
+
+// כיול 06.12 מול 30 שיחות אמיתיות: שאלות החנות 0.45–0.60, שאלות מחוץ לחנות עד 0.43
+const SETTINGS2 = { minScore: 0.45, minScoreTopic: 0.33, topK: 4 };
+const FAQ_SHIP = hit('POL-FAQ', 'שאלות נפוצות', 'משלוח', 'גוש דן והמרכז 1–3 ימי עסקים.', 0.42);
+
+test('שאלה עם מילת נושא של החנות עוברת מהסף הנמוך (minScoreTopic)', () => {
+  const g = { ...GUARD, query: 'תוך כמה זמן מגיע משלוח?', searchQuery: 'תוך כמה זמן מגיע משלוח?' };
+  const c = context([FAQ_SHIP], [{}], SETTINGS2, g);
+  assert.equal(c.hasContext, true);
+  assert.equal(c.topic, true);
+  assert.equal(c.minScore, 0.33);
+});
+
+test('שאלה בלי מילת נושא נשארת עם הסף הרגיל, גם עם ציון 0.43', () => {
+  const g = { ...GUARD, query: 'יש לכם Xbox Series X?', searchQuery: 'יש לכם Xbox Series X?' };
+  const c = context([hit('POL-FAQ', 'שאלות נפוצות', 'כללי', 'טקסט', 0.433)], [{}], SETTINGS2, g);
+  assert.equal(c.hasContext, false);
+  assert.equal(c.why, 'below_threshold');
+  assert.equal(c.minScore, 0.45);
+});
+
+test('שאלה באנגלית: מילות הנושא בעברית מה-searchQuery מפעילות את הסף הנמוך', () => {
+  const g = { ...GUARD, lang: 'en', query: 'What is your return policy?', searchQuery: 'החזרות והחלפות · What is your return policy?' };
+  const c = context([hit('POL-RETURNS', 'החזרות וביטולים', 'החזרה', 'אפשר להחזיר תוך 14 יום.', 0.36)], [{}], SETTINGS2, g);
+  assert.equal(c.hasContext, true);
+});
+
+test('אימוג\'י מקור שה-AI הוסיף בסוף התשובה נמחק: 📄 מופיע פעם אחת', () => {
+  const a = answer(context([SHIPPING]), { output: { answer: 'כן, מקבלים חשבונית מס-קבלה אחרי התשלום. 📄', sourceDocId: 'POL-SHIPPING', confident: true } });
+  assert.equal(a.reply.match(/📄/gu).length, 1);
+  assert.match(a.reply, /התשלום\.\n\n📄 לפי: משלוחים$/u);
+  const b = answer(context([SHIPPING]), { output: { answer: '2–4 ימי עסקים. 📦', sourceDocId: 'POL-SHIPPING', confident: true } });
+  assert.ok(!b.reply.includes('📦'));
 });

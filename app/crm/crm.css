@@ -258,6 +258,13 @@ body.admin { background: var(--bg); }
 .msg-meta { font-size: var(--fs-xs); color: var(--muted); margin-block-end: .25rem; }
 .msg-meta strong { color: var(--ink-2); }
 .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* צ'אט חי: הודעות מערכת באמצע, טקסט אחרון בשורה אחת ברשימה */
+.msg-system { justify-self: center; max-inline-size: 100%; padding: var(--sp-1) var(--sp-3); border-style: dashed; background: transparent; font-size: var(--fs-sm); color: var(--ink-2); }
+.msg-system .msg-meta { display: none; }
+.clip-1 { display: block; max-inline-size: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--muted); }
+.live-chats { margin-block-end: var(--sp-5); }
+.doc-open { display: inline-block; margin-block-start: .15rem; font-size: var(--fs-sm); font-weight: 600; }
 .reply-form { display: grid; gap: var(--sp-3); }
 .reply-form h2 { font-size: var(--fs-lg); }
 .form-row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-3); }

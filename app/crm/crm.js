@@ -105,6 +105,7 @@
     customers: { q: '' },
     leads: { view: 'board', q: '' },
     tickets: { filter: 'open' },
+    chatDrafts: {}, // טיוטת תשובה לכל צ'אט חי, כדי שהודעה חדשה מהלקוח (ציור מחדש) לא תמחק את מה שכבר הקלדתם
     tasks: { tab: 'open', role: null },
     products: { category: '', low: false },
     media: { category: '', filter: '' },
@@ -387,7 +388,7 @@
     const r = role();
     return {
       orders: orders.filter((o) => SD.ORDER_STATUS[o.status].open).length,
-      tickets: db.tickets().filter((x) => x.status === 'open').length,
+      tickets: db.tickets().filter((x) => x.status === 'open').length + db.chats().filter((x) => x.status === 'waiting').length,
       tasks: db.tasks().filter((x) => x.status !== 'done' && x.due <= t && (r === 'manager' || x.role === r)).length,
       leads: leads.filter((l) => l.Status === 'New').length,
       products: db.products().filter((p) => !p.preorder && p.stock <= 3).length,
@@ -752,7 +753,10 @@
     const docs = o.documents.length
       ? h('ul', { class: 'doc-list' }, o.documents.map((d) => h('li', {},
         h('span', {}, d.type, ' ', ltr(d.number, 'mono')),
-        h('span', { class: 'sub' }, UI.date(d.issuedAt), ' · ', h('span', { class: 'num' }, UI.money(d.amount))))))
+        h('span', { class: 'sub' }, UI.date(d.issuedAt), ' · ', h('span', { class: 'num' }, UI.money(d.amount))),
+        // המסמך המלא להדפסה (הדמיה): app/invoice/
+        h('a', { class: 'doc-open', href: `../invoice/#/${encodeURIComponent(o.id)}/${encodeURIComponent(d.number)}`, target: '_blank', rel: 'noopener' },
+          'הצגה והדפסה', h('span', { class: 'sr-only' }, ` של ${d.type} ${d.number} (נפתח בלשונית חדשה)`)))))
       : h('p', { class: 'hint' }, 'עדיין לא הופק מסמך. חשבונית מופקת אוטומטית כשההזמנה מסומנת כשולמה.');
 
     const side = h('div', { class: 'detail-side' },
@@ -944,6 +948,7 @@
 
   /* ---------- פניות שירות ---------- */
   VIEWS.tickets = function (id) {
+    if (id === 'chat') return chatDetail(state.path[2]);
     if (id) return ticketDetail(id);
     const all = db.tickets();
     const byId = customersById();
@@ -966,11 +971,82 @@
         td(UI.chip(TICKET_KIND[t.status], SD.TICKET_STATUS[t.status].label)))))
       : empty('אין פניות כאן', state.tickets.filter === 'open' ? 'כל הפניות נענו.' : '');
     main.append(h('div', { class: 'page' },
-      pageHead('פניות שירות', 'פניות מהאזור האישי של הלקוחות: החזרות, אחריות, משלוחים ושאלות.'),
+      pageHead('פניות שירות', 'פניות מהאזור האישי של הלקוחות: החזרות, אחריות, משלוחים ושאלות. למעלה: שיחות מהצ\'אט באתר שהועברו לנציג.'),
+      liveChatsPanel(),
       h('div', { class: 'toolbar' }, segmented('סינון פניות', filters, state.tickets.filter, (v) => { state.tickets.filter = v; state.focusAfter = '.seg-tabs [aria-pressed="true"]'; render('data'); })),
       liveCount(plural(list.length, 'פנייה אחת', 'פניות')),
       body));
   };
+
+  /* ---------- צ'אט חי: שיחות שהלקוח העביר לנציג מהצ'אט באתר ----------
+     השיחה נשמרת בנתוני החנות (store-db, chats). הלקוח רואה כל תשובה מיד בחלון הצ'אט, גם בלשונית אחרת (אירוע storage) */
+  const CHAT_STATUS = { waiting: ['warn', 'ממתינה לנציג'], active: ['ok', 'נציג בשיחה'], closed: ['idle', 'הסתיימה'] };
+  const CHAT_OPENER = 'שלום, כאן נציג של Shon Electronics. ראיתי את השאלות ששאלתם את העוזר. איך אפשר לעזור?';
+  function chatWho(c) { return c.name || (c.customerId && (db.customer(c.customerId) || {}).name) || 'לקוח מהאתר'; }
+  function liveChatsPanel() {
+    const chats = db.chats();
+    const open = chats.filter((c) => c.status !== 'closed');
+    const recent = chats.filter((c) => c.status === 'closed').slice(0, 3);
+    const rows = open.concat(recent);
+    const last = (c) => c.messages[c.messages.length - 1] || {};
+    const body = rows.length
+      ? table('צ\'אט חי', ['שיחה', 'לקוח', 'הודעה אחרונה', 'עדכון אחרון', 'מצב'], rows.map((c) => h('tr', {},
+        td(link(`#/tickets/chat/${encodeURIComponent(c.id)}`, ltr(c.id, 'mono'))),
+        td(chatWho(c)),
+        td(h('span', { class: 'clip-1', dir: 'auto' }, last(c).text || '—')),
+        td(UI.relDay(last(c).at || c.createdAt)),
+        td(UI.chip(CHAT_STATUS[c.status][0], CHAT_STATUS[c.status][1])))))
+      : h('p', { class: 'muted' }, 'אין כרגע שיחות שהועברו לנציג. כשלקוח לוחץ "נציג אנושי" בצ\'אט של החנות, השיחה מופיעה כאן.');
+    return panel('צ\'אט חי מהאתר', body, { count: open.length, cls: 'live-chats' });
+  }
+  function chatDetail(id) {
+    const c = db.chat(id);
+    if (!c) { main.append(h('div', { class: 'page' }, pageHead('השיחה לא נמצאה'), empty('אין שיחה עם המזהה הזה', '', link('#/tickets', 'לפניות השירות')))); return; }
+    const who = chatWho(c);
+    const label = (m) => (m.from === 'customer' ? who : m.from === 'bot' ? 'העוזר האוטומטי' : m.from === 'staff' ? `צוות החנות${m.by && BY_LABEL[m.by] ? ` · ${BY_LABEL[m.by]}` : ''}` : 'המערכת');
+    const thread = h('ol', { class: 'thread', 'aria-live': 'polite' }, c.messages.map((m) => h('li', { class: `msg msg-${m.from === 'bot' ? 'assistant' : m.from}` },
+      h('p', { class: 'msg-meta' }, h('strong', {}, label(m)), ' · ', h('time', { datetime: m.at }, UI.dateTime(m.at))),
+      h('p', { class: 'msg-text', dir: 'auto' }, m.text))));
+
+    const closed = c.status === 'closed';
+    const form = h('form', { class: 'reply-form', novalidate: true, 'aria-labelledby': 'chat-reply-title' },
+      h('h2', { id: 'chat-reply-title' }, 'תשובה בצ\'אט'),
+      UI.field({ id: 'chat-reply', label: 'ההודעה ללקוח', type: 'textarea', rows: 3, help: 'הלקוח רואה את התשובה מיד בחלון הצ\'אט באתר.' }),
+      h('div', { class: 'form-row' },
+        h('button', { class: 'btn btn-primary', type: 'submit' }, 'שליחה ללקוח'),
+        h('button', { class: 'btn btn-ghost', type: 'button', on: { click: () => { const f = form.querySelector('#chat-reply'); f.value = CHAT_OPENER; state.chatDrafts[c.id] = CHAT_OPENER; f.focus(); } } }, 'הודעת פתיחה')));
+    const field = form.querySelector('#chat-reply');
+    field.value = state.chatDrafts[c.id] || '';
+    field.addEventListener('input', () => { state.chatDrafts[c.id] = field.value; });
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const res = db.chatSay(c.id, { from: 'staff', text: field.value, by: role() });
+      if (!res.ok) { UI.showErrors(form, res.errors || {}, { text: 'chat-reply' }); if (res.error) UI.toast(res.error, { kind: 'bad' }); return; }
+      delete state.chatDrafts[c.id];
+      state.focusAfter = '#chat-reply';
+      render('data');
+    });
+    const end = () => {
+      const res = db.closeChat(c.id, 'staff');
+      if (res.ok) { delete state.chatDrafts[c.id]; state.focusAfter = '#chat-status'; render('data'); UI.toast(`השיחה ${c.id} הסתיימה. המשימה סומנה כבוצעה.`); }
+    };
+    const customer = c.customerId ? db.customer(c.customerId) : null;
+    main.append(h('div', { class: 'page' },
+      h('nav', { class: 'crumbs', 'aria-label': 'מיקום' }, link('#/tickets', UI.icon('chevron', 'crumb-ico'), 'פניות שירות')),
+      h('header', { class: 'page-head' },
+        h('div', { class: 'page-title' }, heading(`צ'אט חי עם ${who}`), h('p', { class: 'lede' }, ltr(c.id, 'mono'), ` · נפתחה ${UI.dateTime(c.createdAt)} · ${c.reason}`)),
+        h('div', { class: 'page-actions', id: 'chat-status', tabindex: '-1' }, h('span', { class: 'sr-only' }, 'מצב: '), UI.chip(CHAT_STATUS[c.status][0], CHAT_STATUS[c.status][1]))),
+      h('div', { class: 'detail' },
+        h('div', { class: 'detail-main' },
+          panel('השיחה', thread, { count: c.messages.length }),
+          closed ? h('p', { class: 'muted' }, 'השיחה הסתיימה. כדי להמשיך, הלקוח יכול לפתוח שיחה חדשה מהצ\'אט באתר.') : h('section', { class: 'panel' }, form)),
+        h('div', { class: 'detail-side' },
+          panel('לקוח', customer
+            ? h('div', { class: 'stack' }, h('p', { class: 'big-name' }, can('customers') ? link(`#/customers/${encodeURIComponent(customer.id)}`, customer.name) : customer.name), contactBlock(`c-${c.id}`, customer))
+            : h('p', {}, 'לקוח שלא נכנס לחשבון. אם צריך פרטים, מבקשים אותם בשיחה.')),
+          panel('מה קרה לפני ההעברה', h('p', {}, 'ההודעות הראשונות בשיחה הן מה שהלקוח שאל את העוזר האוטומטי, כדי שלא יצטרך לחזור על עצמו.')),
+          closed ? null : panel('סיום', h('div', { class: 'action-btns' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: end } }, 'סיום השיחה')))))));
+  }
 
   function ticketDetail(id) {
     const t = db.tickets().find((x) => x.id === id);
@@ -1014,6 +1090,7 @@
     if (!rel) return null;
     if (rel.type === 'order') return orderLink(rel.id);
     if (rel.type === 'ticket') return link(`#/tickets/${encodeURIComponent(rel.id)}`, ltr(rel.id, 'mono'));
+    if (rel.type === 'chat') return link(`#/tickets/chat/${encodeURIComponent(rel.id)}`, ltr(rel.id, 'mono'));
     if (rel.type === 'product') return link(`#/products?sku=${encodeURIComponent(rel.id)}`, ltr(rel.id, 'mono'));
     return ltr(rel.id, 'mono');
   }
