@@ -1,0 +1,1082 @@
+{
+  "name": "AI-ERP · WF3 קליטת ליד חדש (בודק פרטים וכפילות, שומר בטבלת הלידים)",
+  "description": "קליטת ליד מטופס, מהאפליקציה (WF13) או בבדיקה ידנית: נרמול, תקינות, כפילות ולקוח קיים. תקין נשמר ב-Leads (New או Duplicate). שגוי לא נשמר, נרשם ב-ErrorLog והסיבה חוזרת לשולח.",
+  "nodes": [
+    {
+      "id": "aeef23e1-5201-4c9f-b01c-fd236412f98c",
+      "name": "טופס ליד",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        -220
+      ],
+      "parameters": {
+        "formTitle": "Shon Electronics · השאירו פרטים",
+        "formDescription": "נחזור אליכם עם הצעה מתאימה.<br><b>זה טופס הדגמה של פרויקט לימודי. נא לא להזין פרטים אמיתיים.</b>",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "שם מלא",
+              "fieldName": "Name",
+              "fieldType": "text",
+              "placeholder": "ישראל ישראלי",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "מייל",
+              "fieldName": "Email",
+              "fieldType": "email",
+              "placeholder": "name@example.com",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "טלפון (לא חובה)",
+              "fieldName": "Phone",
+              "fieldType": "text",
+              "placeholder": "050-1234567"
+            },
+            {
+              "fieldLabel": "חברה (לא חובה)",
+              "fieldName": "Company",
+              "fieldType": "text"
+            },
+            {
+              "fieldLabel": "במה אפשר לעזור?",
+              "fieldName": "Interest",
+              "fieldType": "textarea",
+              "placeholder": "למשל: מסך למשרד, מחשב נייד לעבודה"
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "שליחה",
+          "path": "shon-electronics-lead",
+          "ignoreBots": true,
+          "customCss": "body { direction: rtl; }\n.form-header, .form-group, label, p { text-align: right; }\ninput[type=\"email\"], input[name=\"Phone\"] { direction: ltr; text-align: left; }"
+        }
+      },
+      "webhookId": "77fd9ef8-ae1b-49b7-9d14-98283fca975f"
+    },
+    {
+      "id": "c251a15f-f367-4d61-9055-f8b54c9fb524",
+      "name": "ליד נכנס",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "Name",
+              "value": "={{ $json.Name ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "Email",
+              "value": "={{ $json.Email ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "Phone",
+              "value": "={{ $json.Phone ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f4",
+              "name": "Company",
+              "value": "={{ $json.Company ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f5",
+              "name": "Interest",
+              "value": "={{ $json.Interest ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f6",
+              "name": "Source",
+              "value": "={{ $json.Source || ($('טופס ליד').isExecuted ? 'Form' : 'App') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f6fdc242-1a13-4806-b5ca-5f5b0c37c6b9",
+      "name": "הופעל מהאפליקציה (WF13)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "Name",
+              "type": "string"
+            },
+            {
+              "name": "Email",
+              "type": "string"
+            },
+            {
+              "name": "Phone",
+              "type": "string"
+            },
+            {
+              "name": "Company",
+              "type": "string"
+            },
+            {
+              "name": "Interest",
+              "type": "string"
+            },
+            {
+              "name": "Source",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c764a8df-b044-48fb-afeb-3c79b1aceeab",
+      "name": "בדיקה ידנית",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "cdbf4e06-ddf4-4abf-9500-fd4ec2a23670",
+      "name": "לידים לדוגמה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        220
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"leads\": [\n    { \"Name\": \"נועה בדיקה\", \"Email\": \"noa.test+{{ $now.toFormat('MMddHHmmss') }}@example.com\", \"Phone\": \"050-123-4567\", \"Company\": \"בדיקות בע\\\"מ\", \"Interest\": \"מסך 27 אינץ' למשרד\", \"Source\": \"Manual\" },\n    { \"Name\": \"גלעד נחום\", \"Email\": \" Gilad.N@Example.com \", \"Interest\": \"פנייה חוזרת\", \"Source\": \"Manual\" },\n    { \"Name\": \"יוסי מזרחי\", \"Email\": \"yossi.m@example.com\", \"Phone\": \"12345\", \"Interest\": \"אוזניות\", \"Source\": \"Manual\" },\n    { \"Name\": \"א\", \"Email\": \"not-an-email\", \"Source\": \"Manual\" }\n  ]\n}\n",
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "99573998-741c-4864-86fa-572241effbaa",
+      "name": "ליד אחד בכל פריט",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        440,
+        220
+      ],
+      "parameters": {
+        "fieldToSplitOut": "leads",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "83ae20d9-b9e4-45ec-a179-e781fe068cc4",
+      "name": "כל הלידים",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Leads"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "Name",
+            "Email",
+            "Status"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "5922f538-3d70-40d0-9c84-85b3d104a8df",
+      "name": "כל הלקוחות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Customers"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "CustomerId",
+            "Email"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "6f83a14b-a6ef-43cb-843c-44792786024b",
+      "name": "בדיקת הליד",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF3 · בדיקת ליד חדש: נרמול, תקינות, כפילות, והאם הוא כבר לקוח.\n// הקוד הזה רץ בצומת Code \"בדיקת הליד\" ב-WF3 (מצב Run Once for All Items).\n// Why Code: נרמול טלפון ישראלי, אותם כללי תקינות כמו באפליקציה (app/js/leads-core.js),\n// והצלבה עם כל הלידים והלקוחות. בצמתים מוכנים זה היה דורש הרבה IF ו-Set, ועדיין לא היה זהה לאפליקציה.\n// הבדיקות המקומיות: tests/wf3-rules.test.js. הן גם בודקות שהנרמול וההודעות זהים ל-leads-core.\n\nconst STATUSES = ['New', 'Contacted', 'Replied', 'Won', 'Lost', 'Duplicate'];\nconst SOURCES = ['Form', 'App', 'Manual', 'Import'];\n\nconst text = (v) => (v === null || v === undefined ? '' : String(v));\nconst collapse = (v) => text(v).trim().replace(/\\s+/gu, ' ');\nconst emailKey = (v) => text(v).replace(/\\s+/gu, '').toLowerCase();\nconst len = (v) => Array.from(text(v)).length;\n\n// זהה ל-normalizePhone ב-leads-core: מספר ישראלי תקין ← +972…, אחרת מחזירים את הקלט כמו שהוא\nfunction normalizePhone(value) {\n  const original = text(value);\n  const trimmed = original.trim();\n  if (!trimmed) return '';\n  if (!/^\\+?[\\d\\s().-]+$/u.test(trimmed)) return original;\n  const compact = trimmed.replace(/[\\s().-]/gu, '');\n  let local;\n  if (/^\\+972\\d+$/u.test(compact)) local = '0' + compact.slice(4);\n  else if (/^972\\d+$/u.test(compact)) local = '0' + compact.slice(3);\n  else if (/^0\\d+$/u.test(compact)) local = compact;\n  else return original;\n  const ok = /^0(?:5|7)\\d{8}$/u.test(local) || /^0[23489]\\d{7}$/u.test(local);\n  return ok ? '+972' + local.slice(1) : original;\n}\nconst validPhone = (p) => /^\\+972(?:[57]\\d{8}|[23489]\\d{7})$/u.test(p);\n\n// זהה ל-validEmail ב-leads-core\nfunction validEmail(email) {\n  if (!email || /\\s/u.test(email)) return false;\n  const parts = email.split('@');\n  if (parts.length !== 2) return false;\n  const [local, domain] = parts;\n  if (!local || !domain || local.startsWith('.') || local.endsWith('.')) return false;\n  if (local.includes('..') || domain.startsWith('.') || domain.endsWith('.')) return false;\n  if (!domain.includes('.') || domain.includes('..')) return false;\n  return domain.split('.').every((l) => l.length > 0 && !l.startsWith('-') && !l.endsWith('-') && /^[a-z0-9-]+$/iu.test(l));\n}\n\n// צומת Airtable (חיפוש) מחזיר { id, createdTime, fields }. alwaysOutputData מחזיר {} כשאין רשומות\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\n\nconst leads = rows('כל הלידים').sort((a, b) => text(a.createdTime).localeCompare(text(b.createdTime)));\nconst customerByEmail = new Map();\nfor (const c of rows('כל הלקוחות')) {\n  const key = emailKey(c.Email);\n  if (key && !customerByEmail.has(key)) customerByEmail.set(key, c);\n}\nconst ddmm = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '');\n\nconst seen = new Map(); // לידים מאותה ריצה, כדי ששתי פניות זהות ביחד לא ייכנסו שתיהן כחדשות\nconst out = [];\n\nfor (const item of $('ליד נכנס').all()) {\n  const raw = item.json || {};\n  const errors = [];\n  const notes = [];\n\n  const lead = {\n    Name: collapse(raw.Name),\n    Email: emailKey(raw.Email),\n    Company: collapse(raw.Company),\n    Phone: normalizePhone(raw.Phone),\n    Interest: text(raw.Interest).trim().replace(/\\s*\\n\\s*/gu, ' '), // ב-Airtable זה שדה של שורה אחת\n    Source: SOURCES.includes(text(raw.Source).trim()) ? text(raw.Source).trim() : 'Form',\n    Status: 'New',\n  };\n\n  // אותן הודעות כמו בטופס של האפליקציה (leads-core.validateLead)\n  if (!lead.Name) errors.push('השם הוא שדה חובה. כתוב שם מלא');\n  else if (len(lead.Name) < 2) errors.push('השם קצר מדי. כתוב לפחות 2 תווים');\n  else if (len(lead.Name) > 80) errors.push('השם ארוך מדי. כתוב עד 80 תווים');\n  if (!lead.Email) errors.push('כתובת המייל היא שדה חובה. כתוב כתובת כמו name@example.com');\n  else if (!validEmail(lead.Email)) errors.push('כתובת המייל לא תקינה. בדוק שיש בה @ ונקודה, למשל name@example.com');\n  if (len(lead.Company) > 120) errors.push('שם החברה ארוך מדי. כתוב עד 120 תווים');\n  if (len(lead.Interest) > 300) errors.push('תחום העניין ארוך מדי. כתוב עד 300 תווים');\n\n  // טלפון לא תקין לא מפיל ליד: שומרים את הליד בלי טלפון, והקלט המקורי נשמר בהערות\n  if (lead.Phone && !validPhone(lead.Phone)) {\n    notes.push('טלפון שהתקבל ולא זוהה כמספר ישראלי: ' + text(raw.Phone).trim().slice(0, 40));\n    lead.Phone = '';\n  }\n\n  // כפילות: הליד המקורי הוא הוותיק ביותר עם אותו מייל שאינו כפול בעצמו\n  let original = null;\n  if (lead.Email && !errors.length) {\n    const same = leads.filter((l) => emailKey(l.Email) === lead.Email);\n    original = same.find((l) => l.Status !== 'Duplicate') || same[0] || seen.get(lead.Email) || null;\n    if (original) {\n      lead.Status = 'Duplicate';\n      lead.DuplicateOf = lead.Email;\n      notes.unshift(\n        'פנייה חוזרת. הליד המקורי: ' + (original.Name || lead.Email) +\n        (original.createdTime ? ', נוצר ' + ddmm(original.createdTime) : '') +\n        (STATUSES.includes(original.Status) ? ', מצב ' + original.Status : ''),\n      );\n    }\n    const customer = customerByEmail.get(lead.Email);\n    if (customer) {\n      lead.CustomerId = customer.CustomerId;\n      notes.push('כבר לקוח (' + customer.CustomerId + ')');\n    }\n    if (!seen.has(lead.Email)) seen.set(lead.Email, { Name: lead.Name, Status: lead.Status });\n  }\n\n  if (notes.length) lead.Notes = notes.join('\\n');\n\n  out.push({\n    json: {\n      valid: errors.length === 0,\n      errors: errors.join('; '),\n      isDuplicate: lead.Status === 'Duplicate',\n      originalRecordId: original && original.id ? original.id : '',\n      fields: lead,\n    },\n  });\n}\n\nreturn out;\n"
+      }
+    },
+    {
+      "id": "a3be4396-a248-4f29-aa2d-059be5b68dcb",
+      "name": "הליד תקין?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "3f1268fe-8dd9-4c17-8ae1-830f79027929",
+      "name": "שדות לשמירה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        -200
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ $json.fields }}",
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "2608c62a-8a7a-4976-8c45-ab9ba349d982",
+      "name": "רישום ב-ErrorLog",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        240
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "ErrorLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Summary": "={{ 'ליד לא נשמר: ' + ($json.fields.Email || $json.fields.Name || 'בלי מייל ובלי שם') }}",
+            "Workflow": "={{ $workflow.name }}",
+            "Node": "בדיקת הליד",
+            "Message": "={{ $json.errors }}",
+            "ExecutionUrl": "={{ 'https://YOUR-N8N-INSTANCE.app.n8n.cloud/workflow/' + $workflow.id + '/executions/' + $execution.id }}",
+            "RecordRef": "={{ $json.fields.Email || '' }}",
+            "Severity": "Low",
+            "Status": "Open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Node",
+              "displayName": "Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ExecutionUrl",
+              "displayName": "ExecutionUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RecordRef",
+              "displayName": "RecordRef",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Severity",
+              "displayName": "Severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "16cba3b5-7528-48bd-ae5a-8018f8b16abb",
+      "name": "שמירת הליד",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        -200
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Interest",
+              "displayName": "Interest",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "DuplicateOf",
+              "displayName": "DuplicateOf",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CustomerId",
+              "displayName": "CustomerId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "19673881-856f-478f-9fac-dc705796e21b",
+      "name": "נשמר · מהטופס?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('טופס ליד').isExecuted }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "9bbf4374-3940-42c1-81d9-518b6c2d37e6",
+      "name": "טופס: תודה",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        2420,
+        -300
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "תודה! קיבלנו את הפרטים",
+        "completionMessage": "נחזור אליכם בקרוב עם הצעה מתאימה."
+      },
+      "webhookId": "268e65a8-1c37-464e-b1e1-7f46c345282d"
+    },
+    {
+      "id": "1e1e049e-9401-48d6-97d0-f0af44d1f877",
+      "name": "תוצאה: נשמר",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2420,
+        -100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "ok",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "r2",
+              "name": "recordId",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "status",
+              "value": "={{ $json.fields.Status }}",
+              "type": "string"
+            },
+            {
+              "id": "r4",
+              "name": "isDuplicate",
+              "value": "={{ $json.fields.Status === 'Duplicate' }}",
+              "type": "boolean"
+            },
+            {
+              "id": "r5",
+              "name": "email",
+              "value": "={{ $json.fields.Email }}",
+              "type": "string"
+            },
+            {
+              "id": "r6",
+              "name": "notes",
+              "value": "={{ $json.fields.Notes ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1953f9a1-2a17-4369-a4d6-3e4aa2cff2cb",
+      "name": "נדחה · מהטופס?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('טופס ליד').isExecuted }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "bd7b8aa8-daf2-46a6-8fdf-a67f179825f7",
+      "name": "טופס: לא נשמר",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        2200,
+        140
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "לא הצלחנו לשמור את הפרטים",
+        "completionMessage": "={{ $json.fields.Message }}. אפשר לחזור לטופס ולנסות שוב."
+      },
+      "webhookId": "e7782e5b-a8a5-49db-896f-a009f88b1548"
+    },
+    {
+      "id": "2f950593-eae0-491c-a5a6-56378be65340",
+      "name": "תוצאה: נדחה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2200,
+        340
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "x1",
+              "name": "ok",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "x2",
+              "name": "errors",
+              "value": "={{ $json.fields.Message }}",
+              "type": "string"
+            },
+            {
+              "id": "x3",
+              "name": "email",
+              "value": "={{ $json.fields.RecordRef ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "x4",
+              "name": "errorLogId",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "daa3e472-e1b9-4fc0-a335-ad286a88eac0",
+      "name": "Sticky Note 38dc270f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -760
+      ],
+      "parameters": {
+        "content": "## WF3 · קליטת ליד וסינון כפילויות\n**מה הוא עושה:** כל ליד חדש עובר כאן לפני שהוא נשמר: נרמול, בדיקת תקינות, בדיקת כפילות ובדיקה אם הוא כבר לקוח. ליד תקין נשמר ב-Leads כ-New, או כ-Duplicate. ליד שגוי לא נשמר.\n**למה כאן ולא בטריגר של Airtable:** בודקים לפני שיוצרים, ולכן כפילות לא נכנסת כליד חדש, ואין סריקה כל דקה (D-16).\n**הסדר:** 1 שלוש דלתות ← 2 בדיקה ← 3 שמירה (למעלה) או 4 דחייה (למטה).\n**טבלאות:** קורא Leads, Customers · כותב Leads, ErrorLog\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה · ❗ מה יכול להשתבש",
+        "color": 4,
+        "width": 2700,
+        "height": 250
+      }
+    },
+    {
+      "id": "52d3262f-4015-4da7-9a9e-0a48dc8e1f60",
+      "name": "Sticky Note 0c719c25",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -480
+      ],
+      "parameters": {
+        "content": "### 1 · שלוש דלתות\n- **טופס ליד**: טופס n8n ציבורי, אחרי פרסום. שם ומייל חובה\n- **הופעל מהאפליקציה (WF13)**: האפליקציה שולחת ליד דרך WF13, שמפעיל את WF3\n- **בדיקה ידנית** ← **לידים לדוגמה** (4 בדויים: חדש, כפול, לקוח קיים, שגוי) ← **ליד אחד בכל פריט**\n- **ליד נכנס** (Set): אותו מבנה מכל הדלתות. המקור: Form, App או Manual",
+        "color": 5,
+        "width": 840,
+        "height": 900
+      }
+    },
+    {
+      "id": "8c139940-d808-47d1-a626-fc2d86263861",
+      "name": "Sticky Note 6030a06b",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        840,
+        -480
+      ],
+      "parameters": {
+        "content": "### 2 · בדיקה\n- 📥 **כל הלידים** · Leads: Name, Email, Status. קריאה אחת לכל ההרצה\n- 📥 **כל הלקוחות** · Customers: CustomerId, Email\n- **בדיקת הליד** (Code): מייל באותיות קטנות, טלפון ‎+972, שם וחברה בלי רווחים כפולים. אותם כללים ואותן הודעות כמו בטופס של האפליקציה. נבדק מקומית: `tests/wf3-rules.test.js`\n- **הליד תקין?** כן ← 3. לא ← 4\n\n**כפילות:** אותו מייל כמו ליד קיים. הליד נשמר כ-Duplicate, עם DuplicateOf והערה על הליד המקורי.\n❗ טלפון לא תקין לא מפיל את הליד: נשמר בלי טלפון, והקלט בהערות.",
+        "color": 5,
+        "width": 860,
+        "height": 900
+      }
+    },
+    {
+      "id": "f704aef5-d4bc-465d-815e-deab22e8290f",
+      "name": "Sticky Note 9bf320ba",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1740,
+        -480
+      ],
+      "parameters": {
+        "content": "### 3 · שמירה\n- **שדות לשמירה**: רק שדות הטבלה\n- 📝 **שמירת הליד** · Leads: Name, Email, Company, Phone, Interest, Source, Status (New או Duplicate), DuplicateOf, CustomerId, Notes\n- **נשמר · מהטופס?** מהטופס: דף תודה. אחרת: **תוצאה: נשמר** חוזרת לאפליקציה\n\nדף התודה זהה גם לכפול, כדי לא לחשוף מי כבר רשום.",
+        "color": 5,
+        "width": 920,
+        "height": 520
+      }
+    },
+    {
+      "id": "99b3a0f3-7bea-48b1-9487-9a0cce19dc9c",
+      "name": "Sticky Note 469d2cd6",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1740,
+        60
+      ],
+      "parameters": {
+        "content": "### 4 · דחייה\n- 📝 **רישום ב-ErrorLog** · ErrorLog: Summary, Workflow, Node, Message, ExecutionUrl, RecordRef, Severity = Low, Status = Open\n- **נדחה · מהטופס?** מהטופס: דף עם הסיבה. אחרת: **תוצאה: נדחה** חוזרת לאפליקציה\n\n❗ ליד שגוי לא נשמר ב-Leads.",
+        "color": 3,
+        "width": 920,
+        "height": 460
+      }
+    }
+  ],
+  "connections": {
+    "טופס ליד": {
+      "main": [
+        [
+          {
+            "node": "ליד נכנס",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ליד נכנס": {
+      "main": [
+        [
+          {
+            "node": "כל הלידים",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הופעל מהאפליקציה (WF13)": {
+      "main": [
+        [
+          {
+            "node": "ליד נכנס",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקה ידנית": {
+      "main": [
+        [
+          {
+            "node": "לידים לדוגמה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לידים לדוגמה": {
+      "main": [
+        [
+          {
+            "node": "ליד אחד בכל פריט",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ליד אחד בכל פריט": {
+      "main": [
+        [
+          {
+            "node": "ליד נכנס",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "כל הלידים": {
+      "main": [
+        [
+          {
+            "node": "כל הלקוחות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "כל הלקוחות": {
+      "main": [
+        [
+          {
+            "node": "בדיקת הליד",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת הליד": {
+      "main": [
+        [
+          {
+            "node": "הליד תקין?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הליד תקין?": {
+      "main": [
+        [
+          {
+            "node": "שדות לשמירה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "רישום ב-ErrorLog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "שדות לשמירה": {
+      "main": [
+        [
+          {
+            "node": "שמירת הליד",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "רישום ב-ErrorLog": {
+      "main": [
+        [
+          {
+            "node": "נדחה · מהטופס?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "שמירת הליד": {
+      "main": [
+        [
+          {
+            "node": "נשמר · מהטופס?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "נשמר · מהטופס?": {
+      "main": [
+        [
+          {
+            "node": "טופס: תודה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תוצאה: נשמר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "נדחה · מהטופס?": {
+      "main": [
+        [
+          {
+            "node": "טופס: לא נשמר",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תוצאה: נדחה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID",
+    "timezone": "Asia/Jerusalem",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false
+}

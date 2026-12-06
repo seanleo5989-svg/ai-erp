@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>דף תשלום · מצב בדיקה</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="pay.css">
+<script src="../shared/js/store-data.js" defer></script>
+<script src="../shared/js/store-db.js" defer></script>
+<script src="../shared/js/pay-core.js" defer></script>
+<script src="../shared/js/pay-provider-sim.js" defer></script>
+<script src="../shared/js/pay-adapter.js" defer></script>
+<script src="pay.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">דלג לתוכן הראשי</a>
+<header class="pp-top">
+  <div class="pp-top-in">
+    <p class="pp-brand">
+      <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+      <span>דף תשלום של ספק הסליקה</span>
+    </p>
+    <p class="pp-badge">מצב בדיקה</p>
+  </div>
+  <p class="pp-banner"><strong>סביבת הבדיקה של ספק הסליקה.</strong> לא מתבצע חיוב, ואין כאן שדות כרטיס. בוחרים תוצאה כדי לבדוק את תהליך התשלום מקצה לקצה.</p>
+</header>
+<main id="main" class="pp-main" tabindex="-1">
+  <p class="pp-loading" role="status">בודקים את קוד התשלום…</p>
+</main>
+<footer class="pp-foot">
+  <p>הדף מדמה את העמוד של ספק הסליקה. בחנות שעולה לאוויר הלקוח מגיע לכאן מהקופה, משלם אצל הספק, והספק שולח לחנות הודעת שרת חתומה.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,196 @@
+'use strict';
+// בדיקות לשכבת הנתונים של החנות והמערכת (app/shared/js/store-db.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+require('../app/shared/js/store-data.js');
+const StoreDb = require('../app/shared/js/store-db.js');
+
+const DATA = globalThis.SE_DATA;
+const FIXED = new Date('2026-12-04T10:00:00Z');
+
+function memory() {
+  const map = new Map();
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k), map };
+}
+
+function makeDb(storage, now) {
+  return StoreDb.createStoreDb({ data: DATA, storage: storage || memory(), now: now || (() => new Date(FIXED)) });
+}
+
+const GOOD = {
+  name: 'ישראל ישראלי',
+  email: 'Israel.Test@Example.com ',
+  phone: '+972 50 123 4567',
+  city: 'חולון',
+  street: 'הרצל 10',
+  shippingMethod: 'courier',
+  paymentMethod: 'card',
+  acceptTerms: true,
+  lines: [{ sku: 'SE-AC-8001', qty: 1 }],
+};
+
+test('seed: every order line points at a real product and totals add up', () => {
+  const db = makeDb();
+  const skus = new Set(db.products().map((p) => p.sku));
+  for (const o of db.orders()) {
+    assert.ok(o.lines.length > 0, o.id);
+    o.lines.forEach((l) => assert.ok(skus.has(l.sku), `${o.id} ${l.sku}`));
+    const sub = o.lines.reduce((s, l) => s + l.price * l.qty, 0);
+    assert.equal(o.subtotal, sub, o.id);
+    assert.equal(o.total, o.subtotal + o.shipping, o.id);
+    assert.ok(!JSON.stringify(o).includes('@today'), `${o.id} has unresolved date`);
+    assert.equal(typeof o.shipping, 'number', `${o.id} shipping cost`);
+    assert.ok(o.delivery && o.delivery.method && o.delivery.city, `${o.id} delivery details`);
+  }
+});
+
+test('seed: paid orders have a tax document, unpaid ones do not', () => {
+  const db = makeDb();
+  for (const o of db.orders()) {
+    const paidLike = o.payment.status === 'paid' || o.payment.status === 'refunded';
+    assert.equal(o.documents.length > 0, paidLike, o.id);
+  }
+  const numbers = db.orders().flatMap((o) => o.documents.map((d) => d.number));
+  assert.equal(new Set(numbers).size, numbers.length, 'document numbers are unique');
+});
+
+test('seed: free courier shipping from 499, paid below it', () => {
+  const db = makeDb();
+  const big = db.order('SE-10231'); // אוזניות 1,790
+  assert.equal(big.shipping, 0);
+  const s = db.cart.summary('courier');
+  assert.equal(s.shipping, 0, 'empty cart has no shipping');
+});
+
+test('placeOrder: validation errors are returned in Hebrew and nothing is saved', () => {
+  const db = makeDb();
+  const before = db.orders().length;
+  const r = db.placeOrder({ ...GOOD, email: 'not-an-email', phone: '123', acceptTerms: false });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.email && r.errors.phone && r.errors.acceptTerms);
+  assert.equal(db.orders().length, before);
+});
+
+test('placeOrder: creates order, customer, task and log; reduces stock', () => {
+  const db = makeDb();
+  const stock = db.product('SE-AC-8001').stock;
+  const r = db.placeOrder(GOOD);
+  assert.equal(r.ok, true);
+  assert.equal(r.isNewCustomer, true);
+  assert.equal(r.order.status, 'received');
+  assert.equal(r.order.shipping, 39, 'below 499 courier costs 39');
+  assert.deepEqual(r.order.delivery, { method: 'courier', city: 'חולון', street: 'הרצל 10' }, 'delivery details are kept next to the cost');
+  assert.equal(r.customer.email, 'israel.test@example.com');
+  assert.equal(r.customer.phone, '050-123-4567');
+  assert.equal(db.product('SE-AC-8001').stock, stock - 1);
+  assert.ok(db.tasks().some((t) => t.related && t.related.id === r.order.id));
+  assert.ok(db.automations()[0].text.includes(r.order.id));
+});
+
+test('placeOrder: same email joins the existing customer (no duplicate card)', () => {
+  const db = makeDb();
+  const count = db.customers().length;
+  const r = db.placeOrder({ ...GOOD, email: 'NOA.LEVI@example.com' });
+  assert.equal(r.ok, true);
+  assert.equal(r.isNewCustomer, false);
+  assert.equal(r.order.customerId, 'CUST-0001');
+  assert.equal(db.customers().length, count);
+});
+
+test('placeOrder: repeated requestId returns the same order (idempotent)', () => {
+  const db = makeDb();
+  const a = db.placeOrder({ ...GOOD, requestId: 'req-1' });
+  const b = db.placeOrder({ ...GOOD, requestId: 'req-1' });
+  assert.equal(a.order.id, b.order.id);
+  assert.equal(b.repeated, true);
+  assert.equal(db.orders().filter((o) => o.id === a.order.id).length, 1);
+});
+
+test('placeOrder: cannot buy more than stock', () => {
+  const db = makeDb();
+  const r = db.placeOrder({ ...GOOD, lines: [{ sku: 'SE-DS-5003', qty: 99 }] });
+  assert.equal(r.ok, false);
+  assert.match(r.errors.lines, /נשארו רק/);
+});
+
+test('status: only allowed transitions; paid issues a document; cancel restocks', () => {
+  const db = makeDb();
+  const { order } = db.placeOrder({ ...GOOD, paymentMethod: 'bank' });
+  assert.equal(db.updateOrderStatus(order.id, 'shipped').ok, false, 'cannot skip payment');
+  assert.equal(db.updateOrderStatus(order.id, 'paid').ok, false, 'paid is never set by hand');
+  assert.equal(db.confirmBankTransfer(order.id, { reference: '', by: 'sales' }).ok, false, 'bank transfer needs a reference');
+  const paid = db.confirmBankTransfer(order.id, { reference: '884213', by: 'sales' });
+  assert.equal(paid.ok, true);
+  assert.equal(paid.order.documents[0].type, 'חשבונית מס-קבלה');
+  const packTask = db.tasks().find((t) => t.related && t.related.id === order.id && /לארוז/.test(t.title));
+  assert.ok(packTask && packTask.status === 'open', 'paid opens a packing task');
+  const stock = db.product('SE-AC-8001').stock;
+  const cancelled = db.updateOrderStatus(order.id, 'cancelled');
+  assert.equal(cancelled.ok, true);
+  assert.equal(cancelled.order.payment.status, 'refunded');
+  assert.equal(cancelled.order.documents.at(-1).type, 'חשבונית זיכוי');
+  assert.equal(db.product('SE-AC-8001').stock, stock + 1);
+});
+
+test('return: allowed within 14 days of delivery, refused after', () => {
+  const db = makeDb();
+  const recent = db.order('SE-10239');
+  const old = db.order('SE-10237');
+  assert.equal(db.returnWindow(recent).eligible, true);
+  assert.equal(db.returnWindow(old).eligible, false);
+  const bad = db.openTicket({ customerId: old.customerId, orderId: old.id, type: 'return', text: 'רוצה להחזיר' });
+  assert.equal(bad.ok, false);
+  const good = db.openTicket({ customerId: recent.customerId, orderId: recent.id, type: 'return', text: 'רוצה להחזיר את הטלפון' });
+  assert.equal(good.ok, true);
+  assert.equal(db.order('SE-10239').status, 'return_requested');
+});
+
+test('tickets: a customer cannot open a ticket on someone else\'s order', () => {
+  const db = makeDb();
+  const r = db.openTicket({ customerId: 'CUST-0002', orderId: 'SE-10231', type: 'question', text: 'שאלה על ההזמנה' });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.orderId);
+});
+
+test('session: sign in needs a known email and its password', async () => {
+  const db = makeDb();
+  assert.equal((await db.session.signIn('nobody@example.com', 'Customer#2026')).ok, false);
+  assert.equal((await db.session.signIn('Noa.Levi@example.com', 'Customer#2026')).ok, true);
+  assert.equal(db.session.customer().id, 'CUST-0001');
+  db.session.signOut();
+  assert.equal(db.session.customer(), null);
+});
+
+test('storage: state survives a reload, corrupt state is backed up and reseeded', () => {
+  const storage = memory();
+  const a = makeDb(storage);
+  const { order } = a.placeOrder(GOOD);
+  const b = makeDb(storage);
+  assert.ok(b.order(order.id), 'order persisted');
+  storage.setItem(StoreDb.keys.store, '{broken');
+  const c = makeDb(storage);
+  assert.equal(c.warning(), 'corrupt');
+  assert.equal(storage.getItem(`${StoreDb.keys.store}-backup`), '{broken');
+  assert.equal(c.order(order.id), null);
+});
+
+test('cart: quantity is capped by stock and by 5 per product', () => {
+  const db = makeDb();
+  db.cart.add('SE-DS-5003', 9); // מלאי 2
+  assert.equal(db.cart.lines()[0].qty, 2);
+  db.cart.add('SE-AC-8001', 9); // מלאי 30
+  assert.equal(db.cart.lines()[1].qty, 5);
+  assert.equal(db.cart.add('SE-LT-1005', 1).ok, true, 'preorder can be added');
+});
+
+test('status: shipping closes the packing task and adds tracking', () => {
+  const db = makeDb();
+  const { order } = db.placeOrder({ ...GOOD, paymentMethod: 'bank' });
+  db.confirmBankTransfer(order.id, { reference: '884213', by: 'sales' });
+  db.updateOrderStatus(order.id, 'packing');
+  const shipped = db.updateOrderStatus(order.id, 'shipped');
+  assert.ok(shipped.order.tracking && /^SEL\d{8}IL$/.test(shipped.order.tracking.number));
+  const open = db.tasks().filter((t) => t.related && t.related.id === order.id && t.status !== 'done');
+  assert.equal(open.length, 0, 'no open tasks left for a shipped order');
+});

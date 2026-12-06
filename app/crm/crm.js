@@ -1,0 +1,1591 @@
+/* Shon Electronics · מערכת הניהול של הצוות (Back Office).
+   מסכים: לוח בקרה, הזמנות, לקוחות, לידים, פניות שירות, משימות, מוצרים ומלאי, יומן אוטומציות, הגדרות.
+   כל הנתונים עוברים דרך StoreDb (משותף לחנות) ו-LeadsStore (משותף לטופס יצירת הקשר בחנות).
+   DOM נבנה רק עם createElement/textContent (CSP בלי inline). */
+(function () {
+  'use strict';
+
+  const UI = window.SEUI;
+  const SD = window.StoreDb;
+  const LC = window.LeadsCore;
+  const h = UI.el;
+  const main = document.getElementById('main');
+
+  let db;
+  try {
+    db = SD.createStoreDb();
+    UI.mediaChoice = (sku) => db.mediaChoice(sku);
+  } catch (error) {
+    main.append(h('div', { class: 'empty' }, h('h1', {}, 'המערכת לא נטענה'), h('p', {}, 'קובץ הנתונים חסר. רענן את העמוד, ואם זה חוזר, בדוק שכל קובצי המערכת במקומם.')));
+    document.getElementById('shell').hidden = false;
+    return;
+  }
+  const leadsStore = window.LeadsStore.createLeadsStore();
+  const LEADS_KEY = 'aierp-demo-leads-v1';
+
+  /* תשלום: אותו מתאם כמו בחנות. הצוות לא מסמן "שולמה" ידנית בכרטיס, Bit או ארנק:
+     יש רק בדיקה ישירה מול הספק (reconcile). העברה בנקאית מאושרת עם אסמכתה */
+  let pay = null;
+  try {
+    if (window.PayAdapter && window.PaySimProvider && window.crypto && window.crypto.subtle) {
+      const keys = window.PaySimProvider.loadSimKeys(window.localStorage);
+      const provider = window.PaySimProvider.createSimProvider({ storage: window.localStorage, keys });
+      pay = window.PayAdapter.createPaymentAdapter({ db, provider, webhookSecret: keys.webhookSecret });
+    }
+  } catch (error) { pay = null; }
+
+  /* n8n (WF13): הכתובת נשמרת בדפדפן, קוד הצוות רק בלשונית (sessionStorage). בלי שניהם: מצב הדגמה מקומי */
+  let api = null;
+  try {
+    if (window.AierpApi && window.AIERP_API_CONFIG) api = window.AierpApi.createApiClient({ config: window.AIERP_API_CONFIG, storage: window.localStorage, session: window.sessionStorage });
+  } catch (error) { api = null; }
+
+  /* ---------- מילונים ---------- */
+  const ACCESS = {
+    manager: ['dashboard', 'orders', 'customers', 'leads', 'tickets', 'tasks', 'products', 'media', 'automations', 'n8n', 'settings'],
+    sales: ['dashboard', 'orders', 'customers', 'leads', 'tickets', 'tasks', 'products', 'media', 'n8n'],
+    ops: ['dashboard', 'orders', 'tickets', 'tasks', 'products', 'n8n'],
+  };
+  const DEFAULT_ROUTE = { manager: 'dashboard', sales: 'dashboard', ops: 'orders' };
+  // מי רשאי לבצע כל מעבר סטטוס
+  const ACTION_ROLES = {
+    paid: ['manager', 'sales'],
+    cancelled: ['manager', 'sales'],
+    packing: ['manager', 'ops'],
+    shipped: ['manager', 'ops'],
+    delivered: ['manager', 'ops'],
+    return_requested: ['manager', 'sales', 'ops'],
+    refunded: ['manager'],
+  };
+  const BY_LABEL = { customer: 'הלקוח', system: 'המערכת', ops: 'מחסן ומשלוחים', sales: 'מכירות ושירות', manager: 'מנהל/ת חנות', staff: 'צוות' };
+  const PAY_STATUS = { pending: 'ממתין לתשלום', paid: 'שולם', refunded: 'זוכה', cancelled: 'בוטל' };
+  // ניסיון תשלום בודד (רשומה ב-payments)
+  const ATTEMPT_KIND = { pending: 'warn', paid: 'ok', failed: 'bad', cancelled: 'idle', expired: 'idle', needs_refund: 'bad', refunded: 'idle' };
+  const CONFIRMED_BY = { provider: 'הודעה חתומה מהספק', 'status-check': 'בדיקה ישירה מול הספק' };
+  const ONLINE_PAY = new Set(['card', 'bit', 'wallet']);
+  const LEAD_SOURCE = { Form: 'טופס באתר', App: 'אפליקציה', Manual: 'הוזן ידנית', Import: 'ייבוא' };
+  const LEAD_KIND = { New: 'warn', Contacted: 'info', Replied: 'info', Won: 'ok', Lost: 'idle', Duplicate: 'bad' };
+  const AUT_STATUS = { ok: ['ok', 'הצליח'], warning: ['warn', 'דורש תשומת לב'], error: ['bad', 'נכשל'] };
+  const TICKET_KIND = { open: 'warn', waiting: 'info', resolved: 'ok' };
+  const TASK_KIND = { open: 'warn', in_progress: 'info', done: 'ok' };
+  const NAV = [
+    { id: 'dashboard', label: 'לוח בקרה', icon: 'dashboard' },
+    { id: 'orders', label: 'הזמנות', icon: 'orders' },
+    { id: 'customers', label: 'לקוחות', icon: 'users' },
+    { id: 'leads', label: 'לידים', icon: 'leads' },
+    { id: 'tickets', label: 'פניות שירות', icon: 'inbox' },
+    { id: 'tasks', label: 'משימות', icon: 'tasks' },
+    { id: 'products', label: 'מוצרים ומלאי', icon: 'box' },
+    { id: 'media', label: 'תיק תמונות', icon: 'image' },
+    { id: 'automations', label: 'יומן אוטומציות', icon: 'bolt' },
+    { id: 'n8n', label: 'חיבור ל-n8n', icon: 'link' },
+    { id: 'settings', label: 'הגדרות', icon: 'settings' },
+  ];
+  const TITLES = Object.fromEntries(NAV.map((n) => [n.id, n.label]));
+
+  function actionLabel(from, to) {
+    if (from === 'return_requested' && to === 'delivered') return 'דחיית בקשת ההחזרה';
+    return {
+      paid: 'אישור התשלום והפקת מסמך',
+      packing: 'העברה להכנה במחסן',
+      shipped: 'סימון כנשלחה',
+      delivered: 'סימון כנמסרה',
+      return_requested: 'פתיחת בקשת החזרה',
+      refunded: 'אישור ההחזרה וזיכוי',
+      cancelled: 'ביטול ההזמנה',
+    }[to] || to;
+  }
+
+  /* ---------- מצב ממשק ---------- */
+  const state = {
+    path: [],
+    query: new URLSearchParams(),
+    revealed: new Set(),
+    orders: { tab: null, status: '', q: '' },
+    customers: { q: '' },
+    leads: { view: 'board', q: '' },
+    tickets: { filter: 'open' },
+    tasks: { tab: 'open', role: null },
+    products: { category: '', low: false },
+    media: { category: '', filter: '' },
+    automations: { flow: '', status: '' },
+    // מסך "חיבור ל-n8n": תוצאות אחרונות וטיוטות טפסים, כדי שציור מחדש לא ימחק אותן
+    n8n: { dash: null, list: null, table: 'Orders', type: '', limit: '50', msg: {}, drafts: {} },
+    focusAfter: null,
+    addOpen: { leads: false, tasks: false },
+  };
+  let leads = [];
+  let leadsWarning = null;
+  let lastRole = null;
+
+  /* ---------- כלים ---------- */
+  const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const todayIso = () => isoDay(today());
+  const role = () => db.session.staff();
+  const can = (view) => !!role() && (ACCESS[role()] || []).includes(view);
+  const roleName = (id) => (db.roles().find((r) => r.id === id) || {}).name || id;
+  const customersById = () => Object.fromEntries(db.customers().map((c) => [c.id, c]));
+  const shipName = (id) => (db.shippingMethods().find((m) => m.id === id) || {}).name || id;
+  const payName = (id) => (db.paymentMethods().find((m) => m.id === id) || {}).name || id;
+  const catName = (id) => (db.categories().find((c) => c.id === id) || {}).name || id;
+  const normEmail = (v) => String(v || '').trim().toLowerCase();
+  const itemsCount = (o) => o.lines.reduce((n, l) => n + l.qty, 0);
+  const lastActivity = (t) => (t.messages.length ? t.messages[t.messages.length - 1].at : t.createdAt);
+  /* פרטי משלוח: עמיד לשתי צורות הנתונים (shipping כאובייקט, או shipping כמחיר + אובייקט נפרד) */
+  function shipInfo(o) {
+    const info = o.shipping && typeof o.shipping === 'object' ? o.shipping : (o.delivery || o.shippingInfo || o.ship || {});
+    const cost = typeof o.shipping === 'number' ? o.shipping : Number(o.shippingCost ?? o.shippingPrice ?? info.cost ?? 0);
+    return { method: info.method || '', city: info.city || '', street: info.street || '', cost };
+  }
+
+  /* עברית: "פריט אחד" ולא "1 פריטים" */
+  function plural(n, one, many) { return n === 1 ? one : `${UI.num(n)} ${many}`; }
+
+  function ltr(textValue, cls) { return h('span', { class: `ltr${cls ? ` ${cls}` : ''}`, dir: 'ltr' }, textValue); }
+  function link(href, ...children) { return h('a', { href }, ...children); }
+  function orderLink(id) { return link(`#/orders/${encodeURIComponent(id)}`, ltr(id, 'mono')); }
+  function heading(textValue, extra) { return h('h1', { id: 'page-title', tabindex: '-1' }, textValue, extra || null); }
+  function pageHead(title, lede, actions) {
+    return h('header', { class: 'page-head' },
+      h('div', { class: 'page-title' }, heading(title), lede ? h('p', { class: 'lede' }, lede) : null),
+      actions ? h('div', { class: 'page-actions' }, actions) : null);
+  }
+  function panel(title, body, opts) {
+    const o = opts || {};
+    const id = `p-${Math.random().toString(36).slice(2, 8)}`;
+    return h('section', { class: `panel${o.cls ? ` ${o.cls}` : ''}`, 'aria-labelledby': id },
+      h('div', { class: 'panel-head' }, h('h2', { id }, title, o.count !== undefined ? h('span', { class: 'count' }, ` · ${UI.num(o.count)}`) : null), o.action || null),
+      body);
+  }
+  function empty(title, textValue, action) {
+    return h('div', { class: 'empty' }, h('h2', {}, title), textValue ? h('p', {}, textValue) : null, action || null);
+  }
+  function table(caption, headers, rows, opts) {
+    const o = opts || {};
+    const thead = h('thead', {}, h('tr', {}, headers.map((x) => h('th', { scope: 'col', class: x.end ? 'end' : null }, x.sr ? h('span', { class: 'sr-only' }, x.label) : (x.label || x)))));
+    const tbody = h('tbody', {}, rows);
+    // טבלה רחבה נגללת הצידה בנייד: העוטף מקבל פוקוס ושם, כדי שאפשר לגלול גם במקלדת
+    return h('div', { class: 'table-wrap', tabindex: '0', role: 'group', 'aria-label': caption }, h('table', { class: `table${o.cls ? ` ${o.cls}` : ''}` }, h('caption', { class: 'sr-only' }, caption), thead, tbody));
+  }
+  function td(content, cls) { return h('td', { class: cls || null }, content); }
+  function segmented(label, options, current, onPick) {
+    return h('div', { class: 'seg-tabs', role: 'group', 'aria-label': label },
+      options.map((op) => h('button', {
+        type: 'button', 'aria-pressed': String(op.value === current),
+        on: { click: () => onPick(op.value) },
+      }, op.label, op.count !== undefined ? h('span', { class: 'seg-count' }, UI.num(op.count)) : null)));
+  }
+  function searchBox(id, label, value, onInput) {
+    const input = h('input', { id, type: 'search', value, autocomplete: 'off', placeholder: label, dir: 'auto' });
+    input.addEventListener('input', () => onInput(input.value));
+    return h('div', { class: 'search' }, h('label', { for: id, class: 'sr-only' }, label), UI.icon('search'), input);
+  }
+  function selectBox(id, label, options, value, onChange, opts) {
+    const select = h('select', { id });
+    options.forEach((op) => select.append(h('option', { value: op.value, selected: op.value === value }, op.label)));
+    select.addEventListener('change', () => onChange(select.value));
+    return h('div', { class: `inline-field${(opts && opts.hideLabel) ? ' bare' : ''}` }, h('label', { for: id, class: (opts && opts.hideLabel) ? 'sr-only' : null }, label), select);
+  }
+  function liveCount(textValue) { return h('p', { class: 'result-count', role: 'status', 'aria-live': 'polite' }, textValue); }
+
+  /* טופס הוספה מתקפל: נשאר פתוח אחרי שמירה ורינדור, כדי להוסיף כמה פריטים ברצף */
+  function addPanel(key, label, form) {
+    const d = h('details', { class: 'panel add-panel', open: !!state.addOpen[key] }, h('summary', {}, UI.icon('plus'), label), form);
+    d.addEventListener('toggle', () => { state.addOpen[key] = d.open; });
+    return d;
+  }
+
+  /* פרטי קשר: מוסתרים חלקית, וחשיפה מלאה בלחיצה */
+  function contactBlock(key, customer) {
+    const shown = state.revealed.has(key);
+    const box = h('dl', { class: 'kv contact' },
+      h('dt', {}, 'מייל'), h('dd', {}, ltr(shown ? customer.email : UI.maskEmail(customer.email))),
+      h('dt', {}, 'טלפון'), h('dd', {}, ltr(shown ? (customer.phone || '—') : UI.maskPhone(customer.phone))));
+    const btn = h('button', {
+      type: 'button', class: 'btn btn-ghost btn-sm', 'aria-pressed': String(shown), id: `reveal-${key}`,
+      on: { click: () => { if (shown) state.revealed.delete(key); else state.revealed.add(key); state.focusAfter = `#reveal-${CSS.escape(key)}`; render('data'); } },
+    }, UI.icon('eye'), shown ? 'הסתרת פרטים' : 'הצג פרטים');
+    return h('div', { class: 'contact-wrap' }, box, btn);
+  }
+
+  /* חלון אישור (dialog מובנה: מלכודת פוקוס ו-Escape) */
+  function confirmDialog(title, body, okLabel, danger) {
+    return new Promise((resolve) => {
+      const dlg = h('dialog', { class: 'confirm', 'aria-labelledby': 'dlg-title', 'aria-describedby': 'dlg-body' });
+      const form = h('form', { method: 'dialog' },
+        h('h2', { id: 'dlg-title' }, title),
+        h('p', { id: 'dlg-body' }, body),
+        h('div', { class: 'dlg-actions' },
+          h('button', { class: `btn ${danger ? 'btn-danger' : 'btn-primary'}`, value: 'ok' }, okLabel),
+          h('button', { class: 'btn btn-ghost', value: 'cancel', autofocus: true }, 'חזרה')));
+      dlg.append(form);
+      document.body.append(dlg);
+      /* לא סומכים רק על close: בחלק מהסביבות הוא לא נורה, ולכן מסיימים כבר ב-submit וב-cancel */
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (dlg.open) dlg.close(ok ? 'ok' : 'cancel');
+        dlg.remove();
+        resolve(ok);
+      };
+      form.addEventListener('submit', (ev) => { ev.preventDefault(); finish(!!ev.submitter && ev.submitter.value === 'ok'); });
+      dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); finish(false); });
+      dlg.addEventListener('close', () => finish(dlg.returnValue === 'ok'));
+      dlg.showModal();
+    });
+  }
+
+  /* ---------- לידים ---------- */
+  async function loadLeads() {
+    const res = await leadsStore.list();
+    leadsWarning = res.warning;
+    if (!res.warning && res.leads.length === 0 && !loadLeads.seeding) {
+      loadLeads.seeding = true;
+      for (const lead of LC.demoLeads()) {
+        // eslint-disable-next-line no-await-in-loop
+        await leadsStore.create({ Name: lead.Name, Email: lead.Email, Company: lead.Company, Status: lead.Status, Source: lead.Source, Interest: lead.Interest, Phone: lead.Phone });
+      }
+      loadLeads.seeding = false;
+      const again = await leadsStore.list();
+      leads = again.leads;
+      return leads;
+    }
+    leads = res.leads;
+    return leads;
+  }
+
+  /* ---------- ניתוב ---------- */
+  function parseHash() {
+    const raw = (location.hash || '').replace(/^#\/?/u, '');
+    const [path, query] = raw.split('?');
+    state.path = path.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+    state.query = new URLSearchParams(query || '');
+  }
+
+  /* עדכון נתונים מבחוץ (לשונית החנות) מצויר בפריים הבא. אם בינתיים כבר צוירנו, מדלגים */
+  let renderSeq = 0;
+  let renderQueued = false;
+  function queueRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    const seqAt = renderSeq;
+    requestAnimationFrame(() => { renderQueued = false; if (renderSeq === seqAt) render('data'); });
+  }
+
+  function render(reason) {
+    renderSeq += 1;
+    const r = role();
+    const signin = document.getElementById('signin');
+    const shell = document.getElementById('shell');
+    if (!r) {
+      shell.hidden = true;
+      signin.hidden = false;
+      renderSignin();
+      document.title = 'כניסת צוות · Shon Electronics';
+      if (reason === 'route' || reason === 'signout') document.getElementById('signin-title').focus();
+      lastRole = null;
+      return;
+    }
+    signin.hidden = true;
+    shell.hidden = false;
+    if (lastRole !== r) {
+      // תפקיד חדש: מסננים ברירת מחדל לפי התפקיד
+      state.orders.tab = r === 'ops' ? 'fulfil' : 'open';
+      state.tasks.role = r === 'manager' ? 'all' : r;
+      lastRole = r;
+    }
+    if (!state.path.length) { location.replace(`#/${DEFAULT_ROUTE[r]}`); return; }
+
+    // שמירת פוקוס בעדכון נתונים
+    const active = document.activeElement;
+    const keep = reason === 'data' && active && active.id && main.contains(active) ? { id: active.id, start: active.selectionStart, end: active.selectionEnd } : null;
+    const scrollY = window.scrollY;
+
+    renderNav();
+    UI.clear(main);
+    const view = state.path[0];
+    const title = TITLES[view] || 'לא נמצא';
+    if (!TITLES[view]) {
+      main.append(h('div', { class: 'page' }, pageHead('העמוד לא נמצא'), empty('אין כאן מסך', 'הכתובת לא מוכרת במערכת.', link('#/dashboard', 'ללוח הבקרה'))));
+    } else if (!can(view)) {
+      main.append(h('div', { class: 'page' }, pageHead(title), empty('אין גישה לתפקיד הזה', `המסך "${title}" פתוח לתפקידים אחרים. אפשר לעבור תפקיד ביציאה וכניסה מחדש.`, link(`#/${DEFAULT_ROUTE[r]}`, 'למסך הראשי שלי'))));
+    } else {
+      VIEWS[view](state.path[1]);
+    }
+    const h1 = main.querySelector('h1');
+    document.title = `${h1 ? h1.textContent.trim() : title} · מערכת ניהול · Shon Electronics`;
+
+    if (reason === 'route' && h1) {
+      h1.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      document.getElementById('route-live').textContent = h1.textContent.trim();
+    } else if (state.focusAfter) {
+      const target = main.querySelector(state.focusAfter) || h1;
+      if (target) target.focus({ preventScroll: true });
+      state.focusAfter = null;
+      window.scrollTo(0, scrollY);
+    } else if (keep) {
+      const again = document.getElementById(keep.id);
+      if (again) {
+        again.focus({ preventScroll: true });
+        try { if (keep.start !== null && keep.start !== undefined) again.setSelectionRange(keep.start, keep.end); } catch (error) { /* לא שדה טקסט */ }
+      }
+      window.scrollTo(0, scrollY);
+    } else if (reason === 'data') {
+      window.scrollTo(0, scrollY);
+    }
+  }
+
+  /* ---------- כניסה ---------- */
+  /* כניסה עם שם משתמש וסיסמה. הודעת שגיאה אחת, שלא מגלה אם שם המשתמש קיים */
+  function renderSignin() {
+    const host = document.getElementById('signin-host');
+    if (host.firstChild) return;
+    const formErr = h('p', { class: 'form-err', id: 'staff-signin-err', role: 'alert' });
+    const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, 'כניסה');
+    const form = h('form', { class: 'signin-form stack', novalidate: true, 'aria-describedby': 'staff-signin-err' },
+      formErr,
+      UI.field({ id: 'staff-user', name: 'username', label: 'שם משתמש', dir: 'ltr', autocomplete: 'username', maxlength: 40 }),
+      UI.passwordField({ id: 'staff-pass', name: 'password', label: 'סיסמה', autocomplete: 'current-password' }),
+      submit);
+    let busy = false;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      busy = true;
+      submit.disabled = true;
+      submit.setAttribute('aria-busy', 'true');
+      formErr.textContent = '';
+      const res = await db.session.staffSignIn(form.querySelector('#staff-user').value, form.querySelector('#staff-pass').value);
+      busy = false;
+      submit.disabled = false;
+      submit.removeAttribute('aria-busy');
+      if (!res.ok) {
+        if (res.field) { UI.showErrors(form, { [res.field]: res.error }, { username: 'staff-user', password: 'staff-pass' }); return; }
+        UI.showErrors(form, {}, {});
+        formErr.textContent = res.error;
+        form.querySelector('#staff-pass').value = '';
+        form.querySelector(res.locked ? '#staff-user' : '#staff-pass').focus();
+        return;
+      }
+      form.reset();
+      const ro = db.roles().find((x) => x.id === res.role);
+      history.replaceState(null, '', `#/${DEFAULT_ROUTE[res.role]}`);
+      parseHash();
+      render('route');
+      UI.toast(`נכנסת בתפקיד ${ro ? ro.name : res.role}`);
+    });
+    host.append(form);
+  }
+
+  /* ---------- ניווט צד ---------- */
+  function counts() {
+    const orders = db.orders();
+    const t = todayIso();
+    const r = role();
+    return {
+      orders: orders.filter((o) => SD.ORDER_STATUS[o.status].open).length,
+      tickets: db.tickets().filter((x) => x.status === 'open').length,
+      tasks: db.tasks().filter((x) => x.status !== 'done' && x.due <= t && (r === 'manager' || x.role === r)).length,
+      leads: leads.filter((l) => l.Status === 'New').length,
+      products: db.products().filter((p) => !p.preorder && p.stock <= 3).length,
+    };
+  }
+  const BADGE_WORD = { orders: 'פתוחות', tickets: 'ממתינות לטיפול', tasks: 'להיום', leads: 'חדשים', products: 'במלאי נמוך' };
+
+  function renderNav() {
+    const list = document.getElementById('nav-list');
+    UI.clear(list);
+    const c = counts();
+    const current = state.path[0];
+    NAV.filter((n) => can(n.id)).forEach((n) => {
+      const badge = c[n.id] ? h('span', { class: 'badge' }, h('span', { class: 'sr-only' }, ', '), UI.num(c[n.id]), h('span', { class: 'sr-only' }, ` ${BADGE_WORD[n.id]}`)) : null;
+      list.append(h('li', {}, h('a', { href: `#/${n.id}`, class: 'nav-link', 'aria-current': current === n.id ? 'page' : null }, UI.icon(n.icon), h('span', { class: 'nav-label' }, n.label), badge)));
+    });
+    const who = UI.clear(document.getElementById('who-role'));
+    who.append(roleName(role()));
+    if (db.session.staffUser()) who.append(' · ', h('bdi', { dir: 'ltr' }, db.session.staffUser()));
+    renderConn();
+  }
+
+  /* חיווי חיבור בתחתית התפריט: "מחובר" רק אחרי תשובה אמיתית מהשרת */
+  function renderConn() {
+    const host = document.getElementById('api-conn');
+    if (!host) return;
+    const s = api ? api.status() : { configured: false, reached: false };
+    const on = s.configured && s.reached;
+    const chip = UI.chip(on ? 'ok' : 'idle', on ? 'מחובר ל-n8n' : 'לא מחובר · מצב הדגמה');
+    UI.clear(host).append(can('n8n') ? h('a', { href: '#/n8n', class: 'api-conn-link' }, chip, h('span', { class: 'sr-only' }, ', להגדרות החיבור')) : chip);
+  }
+  if (api) api.onChange(() => renderConn());
+
+  /* ================= מסכים ================= */
+  const VIEWS = {};
+
+  /* ---------- לוח בקרה ---------- */
+  VIEWS.dashboard = function () {
+    const orders = db.orders();
+    const tickets = db.tickets();
+    const tasks = db.tasks();
+    const products = db.products();
+    const r = role();
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const paidThisMonth = orders.filter((o) => o.payment.status === 'paid' && o.payment.paidAt && new Date(o.payment.paidAt) >= monthStart);
+    const revenue = paidThisMonth.reduce((s, o) => s + o.total, 0);
+    const awaiting = orders.filter((o) => o.status === 'received');
+    const open = orders.filter((o) => SD.ORDER_STATUS[o.status].open);
+    const openTickets = tickets.filter((t) => SD.TICKET_STATUS[t.status].open);
+    const low = products.filter((p) => !p.preorder && p.stock <= 3);
+    const t = todayIso();
+    const dueTasks = tasks.filter((x) => x.status !== 'done' && x.due <= t);
+    const overdue = dueTasks.filter((x) => x.due < t);
+
+    const kpi = (label, value, context, href, linkText, kind) => h('li', { class: `kpi${kind ? ` kpi-${kind}` : ''}` },
+      h('p', { class: 'kpi-label' }, label),
+      h('p', { class: 'kpi-value num' }, value),
+      h('p', { class: 'kpi-context' }, context),
+      can(href.split('?')[0].replace('#/', '')) ? link(href, linkText, UI.icon('arrow')) : null);
+
+    const kpis = h('ul', { class: 'kpis', 'aria-label': 'מדדים עיקריים' },
+      kpi('הכנסות החודש', UI.money(revenue), `${plural(paidThisMonth.length, 'הזמנה אחת', 'הזמנות')} ששולמו מתחילת החודש, אחרי זיכויים`, '#/orders?tab=all', 'להזמנות'),
+      kpi('ממתינות לתשלום', UI.num(awaiting.length), awaiting.length ? `${UI.money(awaiting.reduce((s, o) => s + o.total, 0))} לגבייה` : 'אין הזמנות שממתינות לתשלום', '#/orders?status=received', 'לגבייה', awaiting.length ? 'warn' : null),
+      kpi('הזמנות פתוחות', UI.num(open.length), `${UI.num(open.filter((o) => ['paid', 'packing'].includes(o.status)).length)} לאריזה · ${UI.num(open.filter((o) => o.status === 'shipped').length)} בדרך ללקוח`, '#/orders?tab=open', 'לרשימה'),
+      kpi('פניות פתוחות', UI.num(openTickets.length), `${UI.num(openTickets.filter((x) => x.status === 'open').length)} ממתינות לתשובה שלנו`, '#/tickets', 'לפניות', openTickets.some((x) => x.status === 'open') ? 'warn' : null),
+      kpi('מלאי נמוך', UI.num(low.length), low.length ? `${UI.num(low.filter((p) => p.stock === 0).length)} אזלו · עד 3 יחידות במלאי` : 'כל המוצרים במלאי תקין', '#/products?low=1', 'למלאי', low.some((p) => p.stock === 0) ? 'bad' : null),
+      kpi('משימות להיום', UI.num(dueTasks.length), overdue.length ? `${UI.num(overdue.length)} באיחור` : 'אין משימות באיחור', '#/tasks', 'למשימות', overdue.length ? 'bad' : null));
+
+    // מה פתוח עכשיו: לפי הצעד הבא
+    const groupsDef = [
+      { id: 'pay', title: 'ממתינות לתשלום', statuses: ['received'], hint: 'אין עדיין אישור מספק הסליקה או העברה שאושרה' },
+      { id: 'pack', title: 'לארוז', statuses: ['paid'], hint: 'שולמו וממתינות למחסן' },
+      { id: 'ship', title: 'לשלוח', statuses: ['packing'], hint: 'ארוזות וממתינות לשליח' },
+      { id: 'ret', title: 'החזרות', statuses: ['return_requested'], hint: 'בקשות החזרה פתוחות' },
+    ];
+    const order = r === 'ops' ? ['pack', 'ship', 'ret', 'pay'] : r === 'sales' ? ['pay', 'ret', 'pack', 'ship'] : ['pay', 'pack', 'ship', 'ret'];
+    const byId = customersById();
+    const groups = h('div', { class: 'next-grid' }, order.map((gid) => {
+      const g = groupsDef.find((x) => x.id === gid);
+      const list = orders.filter((o) => g.statuses.includes(o.status)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      return h('section', { class: 'next-group', 'aria-labelledby': `g-${g.id}` },
+        h('h3', { id: `g-${g.id}` }, g.title, h('span', { class: 'count' }, ` · ${UI.num(list.length)}`)),
+        h('p', { class: 'hint' }, g.hint),
+        list.length ? h('ul', { class: 'mini-list' }, list.slice(0, 4).map((o) => h('li', {},
+          orderLink(o.id),
+          h('span', { class: 'mini-who' }, (byId[o.customerId] || {}).name || ''),
+          h('span', { class: 'mini-meta num' }, UI.money(o.total), ' · ', UI.relDay(o.createdAt)))))
+          : h('p', { class: 'mini-empty' }, 'אין כרגע'),
+        list.length > 4 ? link(`#/orders?status=${g.statuses[0]}`, `עוד ${UI.num(list.length - 4)}`) : null);
+    }));
+
+    // משימות להיום: התפקיד שלי קודם
+    const myFirst = dueTasks.slice().sort((a, b) => (a.role === r ? 0 : 1) - (b.role === r ? 0 : 1) || a.due.localeCompare(b.due) || (a.priority === 'high' ? -1 : 1));
+    const taskList = myFirst.length
+      ? h('ul', { class: 'task-list' }, myFirst.slice(0, 7).map((x) => taskItem(x, { compact: true })))
+      : empty('אין משימות להיום', 'כל המשימות שמועדן הגיע טופלו.');
+
+    const auts = db.automations().slice(0, 6);
+    const autList = auts.length
+      ? h('ul', { class: 'event-list' }, auts.map((a) => h('li', {},
+        autChip(a.status),
+        h('span', { class: 'event-text' }, a.text),
+        h('span', { class: 'event-meta' }, SD.FLOWS[a.flow] || a.flow, ' · ', h('time', { datetime: a.at }, UI.dateTime(a.at))))))
+      : empty('אין אירועים', '');
+
+    main.append(h('div', { class: 'page' },
+      pageHead(`שלום, ${roleName(r)}`, `${UI.date(new Date().toISOString())} · מה פתוח עכשיו, ומה הצעד הבא בכל דבר.`),
+      kpis,
+      panel('מה פתוח עכשיו', groups, { cls: 'panel-next' }),
+      h('div', { class: 'two-col' },
+        panel('משימות להיום', taskList, { count: dueTasks.length, action: link('#/tasks', 'כל המשימות') }),
+        can('automations')
+          ? panel('אירועים אחרונים במערכת', autList, { action: link('#/automations', 'ליומן המלא') })
+          : panel('אירועים אחרונים במערכת', autList))));
+  };
+
+  function autChip(status) {
+    const [kind, label] = AUT_STATUS[status] || ['idle', status];
+    return UI.chip(kind, label);
+  }
+
+  /* ---------- הזמנות ---------- */
+  VIEWS.orders = function (id) {
+    if (id) return orderDetail(id);
+    if (state.query.has('status')) { state.orders.status = state.query.get('status'); state.orders.tab = 'all'; }
+    if (state.query.has('tab')) { state.orders.tab = state.query.get('tab'); state.orders.status = ''; }
+    if (state.query.toString()) history.replaceState(null, '', '#/orders');
+    state.query = new URLSearchParams();
+
+    const all = db.orders();
+    const byId = customersById();
+    const isOpen = (o) => SD.ORDER_STATUS[o.status].open;
+    const tabs = [
+      { value: 'open', label: 'פתוחות', count: all.filter(isOpen).length },
+      { value: 'fulfil', label: 'לאריזה ומשלוח', count: all.filter((o) => ['paid', 'packing'].includes(o.status)).length },
+      { value: 'closed', label: 'סגורות', count: all.filter((o) => !isOpen(o)).length },
+      { value: 'all', label: 'הכל', count: all.length },
+    ];
+    const results = h('div', { class: 'results' });
+    const statusOptions = [{ value: '', label: 'כל הסטטוסים' }].concat(Object.keys(SD.ORDER_STATUS).map((s) => ({ value: s, label: SD.ORDER_STATUS[s].label })));
+
+    function draw() {
+      UI.clear(results);
+      const q = state.orders.q.trim().toLowerCase();
+      const list = all.filter((o) => {
+        const tab = state.orders.tab;
+        if (tab === 'open' && !isOpen(o)) return false;
+        if (tab === 'closed' && isOpen(o)) return false;
+        if (tab === 'fulfil' && !['paid', 'packing'].includes(o.status)) return false;
+        if (state.orders.status && o.status !== state.orders.status) return false;
+        if (q) {
+          const c = byId[o.customerId] || {};
+          return o.id.toLowerCase().includes(q) || String(c.name || '').toLowerCase().includes(q) || String(c.company || '').toLowerCase().includes(q);
+        }
+        return true;
+      }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      results.append(liveCount(plural(list.length, 'הזמנה אחת', 'הזמנות')));
+      if (!list.length) {
+        results.append(empty('אין הזמנות שמתאימות לסינון', 'נסה לשנות את הלשונית, הסטטוס או החיפוש.'));
+        return;
+      }
+      results.append(table('רשימת הזמנות', ['מס\' הזמנה', 'תאריך', 'לקוח', 'פריטים', { label: 'סה"כ', end: true }, 'תשלום', 'סטטוס'],
+        list.map((o) => {
+          const c = byId[o.customerId] || {};
+          return h('tr', {},
+            td(orderLink(o.id)),
+            td(h('time', { datetime: o.createdAt }, UI.date(o.createdAt))),
+            td(h('span', {}, c.name || '—', c.company ? h('span', { class: 'sub' }, c.company) : null)),
+            td(h('span', {}, `${UI.num(itemsCount(o))} · `, h('span', { class: 'clip' }, o.lines[0].name))),
+            td(UI.money(o.total), 'end num'),
+            td(h('span', {}, payName(o.payment.method), h('span', { class: 'sub' }, PAY_STATUS[o.payment.status] || o.payment.status))),
+            td(UI.orderChip(o.status)));
+        }), { cls: 'orders-table' }));
+    }
+
+    const controls = h('div', { class: 'toolbar' },
+      segmented('סינון הזמנות', tabs, state.orders.tab, (v) => { state.orders.tab = v; state.orders.status = ''; state.focusAfter = '.seg-tabs [aria-pressed="true"]'; render('data'); }),
+      h('div', { class: 'toolbar-row' },
+        selectBox('orders-status', 'סטטוס', statusOptions, state.orders.status, (v) => { state.orders.status = v; if (v) state.orders.tab = 'all'; state.focusAfter = '#orders-status'; render('data'); }),
+        searchBox('orders-q', 'חיפוש לפי מס\' הזמנה או לקוח', state.orders.q, (v) => { state.orders.q = v; draw(); })));
+    main.append(h('div', { class: 'page' }, pageHead('הזמנות', 'כל ההזמנות מהחנות, מהחדשה לישנה. פתוחה = עדיין יש צעד לבצע.'), controls, results));
+    draw();
+  };
+
+  /* ---------- תשלום בהזמנה ---------- */
+  const REJECT_REASON = {
+    amount_mismatch: 'הסכום אצל הספק לא תואם להזמנה',
+    double_payment: 'ההזמנה כבר שולמה, וזה תשלום שני',
+    order_not_payable: 'ההזמנה כבר לא במצב לתשלום',
+    order_not_found: 'ההזמנה לא נמצאה',
+    unknown_payment: 'מזהה העסקה לא מוכר',
+  };
+  function confirmedByLabel(by) {
+    if (CONFIRMED_BY[by]) return CONFIRMED_BY[by];
+    if (String(by).startsWith('staff:')) return `אושר בידי ${BY_LABEL[by.slice(6)] || 'הצוות'}`;
+    return by;
+  }
+
+  /* הצעד של התשלום בהזמנה שממתינה לו: העברה בנקאית = אישור עם אסמכתה; כרטיס/Bit/ארנק = בדיקה מול הספק בלבד */
+  function paymentStep(o, r, note) {
+    if (o.status !== 'received' || o.payment.status !== 'pending') return null;
+    const payRoles = ACTION_ROLES.paid;
+    const allowed = payRoles.includes(r);
+    const who = payRoles.map(roleName).join(' או ');
+
+    if (o.payment.method === 'bank') {
+      if (!allowed) return h('p', { class: 'hint' }, `העברה בנקאית ממתינה. אישור קבלת ההעברה שמור ל${who}.`);
+      const refInput = h('input', { id: 'bank-ref', name: 'reference', type: 'text', dir: 'ltr', autocomplete: 'off', maxlength: 30, required: true, 'aria-describedby': 'bank-ref-help bank-ref-err' });
+      const form = h('form', { class: 'pay-confirm', novalidate: true },
+        h('div', { class: 'field' },
+          h('label', { for: 'bank-ref' }, 'מספר אסמכתה מהבנק'),
+          refInput,
+          h('p', { class: 'help', id: 'bank-ref-help' }, `בודקים בחשבון הבנק שנכנסו ${UI.money(o.total)} עם מספר ההזמנה ${o.id}, ומעתיקים את האסמכתה.`),
+          h('p', { class: 'err', id: 'bank-ref-err' })),
+        h('button', { type: 'submit', class: 'btn btn-primary' }, 'אישור קבלת ההעברה'));
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const reference = refInput.value.trim();
+        if (!/^[\p{L}\p{N}-]{3,30}$/u.test(reference)) {
+          UI.showErrors(form, { reference: 'נא לכתוב את מספר האסמכתה מהבנק: 3 עד 30 תווים, אותיות, ספרות ומקף' }, { reference: 'bank-ref' });
+          return;
+        }
+        const ok = await confirmDialog('אישור קבלת העברה',
+          `ההעברה של ${UI.money(o.total)} להזמנה ${o.id} תירשם כהתקבלה עם אסמכתה ${reference}, ותופק חשבונית. אי אפשר לבטל את הפעולה הזאת.`,
+          'אישור ההעברה', false);
+        if (!ok) return;
+        const res = db.confirmBankTransfer(o.id, { reference, by: r, note: note.value });
+        if (res.ok) {
+          state.focusAfter = '#order-status';
+          render('data');
+          UI.toast(`הזמנה ${o.id}: ההעברה אושרה · ${res.document.type} ${res.document.number}`);
+        } else if (res.errors) {
+          UI.showErrors(form, res.errors, { reference: 'bank-ref' });
+        } else {
+          UI.toast(res.error || 'הפעולה לא בוצעה', { kind: 'bad' });
+        }
+      });
+      return h('div', { class: 'pay-box' },
+        h('h3', {}, 'העברה בנקאית: ממתינים לכסף'),
+        h('p', { class: 'hint' }, 'ההזמנה עוברת להכנה רק אחרי שההעברה נקלטה בחשבון ואושרה כאן.'),
+        form);
+    }
+
+    if (!ONLINE_PAY.has(o.payment.method)) return null;
+    const open = db.paymentsFor(o.id).find((p) => p.status === 'pending');
+    let btn = null;
+    if (open && allowed && pay) {
+      btn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'reconcile-btn' }, 'בדיקת מצב מול ספק הסליקה');
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        let res;
+        try { res = await pay.reconcile(o.id); } catch (error) { res = { ok: false, status: 'unknown' }; }
+        const msg = {
+          paid: ['ok', 'הספק אישר את התשלום. ההזמנה סומנה כשולמה והופקה חשבונית'],
+          pending: ['warn', 'אצל הספק התשלום עוד פתוח: הלקוח לא סיים לשלם'],
+          expired: ['warn', 'דף התשלום פג תוקף בלי תשלום. הלקוח יכול לפתוח דף חדש מהאזור האישי'],
+          declined: ['warn', 'הספק מדווח שהתשלום נדחה. ההזמנה ממתינה לתשלום'],
+          cancelled: ['warn', 'הספק מדווח שהלקוח ביטל. ההזמנה ממתינה לתשלום'],
+          duplicate: ['ok', 'התוצאה מהספק כבר נרשמה. לא שונה דבר'],
+          nothing_pending: ['warn', 'אין ניסיון תשלום פתוח בהזמנה הזאת'],
+        }[res.status] || ['bad', res.status === 'rejected'
+          ? `התוצאה מהספק לא התקבלה: ${REJECT_REASON[res.reason] || res.reason}. נרשם ביומן האוטומציות`
+          : 'לא התקבלה תשובה מהספק. אפשר לנסות שוב'];
+        state.focusAfter = '#order-status';
+        render('data');
+        UI.toast(msg[1], { kind: msg[0] });
+      });
+    }
+    return h('div', { class: 'pay-box' },
+      h('h3', {}, open ? 'ממתינים לאישור מספק הסליקה' : 'הלקוח עוד לא השלים תשלום'),
+      h('p', { class: 'hint' }, 'ההזמנה מסומנת כשולמה רק אחרי אישור חתום מספק הסליקה. אין כאן סימון ידני, כדי שלא תצא הזמנה בלי כסף.'),
+      open
+        ? h('p', { class: 'hint' }, allowed ? 'הלקוח אומר ששילם ואין אישור? בודקים מול הספק. הבדיקה מעדכנת את ההזמנה לפי מה שהספק מדווח.' : `בדיקה מול הספק שמורה ל${who}.`)
+        : h('p', { class: 'hint' }, 'הלקוח יכול לשלם מהאזור האישי, בכפתור "לתשלום".'),
+      btn);
+  }
+
+  /* כל ניסיונות התשלום בהזמנה, מהחדש לישן. בלי פרטי כרטיס: אין כאלה במערכת */
+  function paymentAttempts(o) {
+    const list = db.paymentsFor(o.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (!list.length) return h('p', { class: 'hint' }, o.payment.method === 'bank' ? 'עוד לא אושרה העברה.' : 'עוד לא נפתח דף תשלום.');
+    return h('ul', { class: 'pay-attempts' }, list.map((p) => h('li', {},
+      h('div', { class: 'pa-head' },
+        UI.chip(ATTEMPT_KIND[p.status] || 'idle', SD.PAYMENT_STATUS[p.status] || p.status),
+        h('span', { class: 'num' }, UI.money(p.amount))),
+      h('dl', { class: 'kv' },
+        h('dt', {}, p.provider === 'bank' ? 'אסמכתה' : 'מזהה אצל הספק'), h('dd', {}, ltr(p.providerRef || '—', 'mono')),
+        p.txId ? [h('dt', {}, 'מזהה עסקה'), h('dd', {}, ltr(p.txId, 'mono'))] : null,
+        p.method === 'card' && p.installments > 1 ? [h('dt', {}, 'תשלומים'), h('dd', { class: 'num' }, UI.num(p.installments))] : null,
+        h('dt', {}, 'נפתח'), h('dd', {}, h('time', { datetime: p.createdAt }, UI.dateTime(p.createdAt))),
+        p.confirmedAt ? [h('dt', {}, p.status === 'paid' ? 'אושר' : 'עודכן'), h('dd', {}, h('time', { datetime: p.confirmedAt }, UI.dateTime(p.confirmedAt)), p.confirmedBy ? h('span', { class: 'sub' }, confirmedByLabel(p.confirmedBy)) : null)] : null))));
+  }
+
+  function orderDetail(id) {
+    const o = db.order(id);
+    if (!o) {
+      main.append(h('div', { class: 'page' }, pageHead('ההזמנה לא נמצאה'), empty('אין הזמנה עם המספר הזה', '', link('#/orders', 'לכל ההזמנות'))));
+      return;
+    }
+    const c = db.customer(o.customerId) || { name: '—' };
+    const r = role();
+    const st = SD.ORDER_STATUS[o.status];
+    const ship = shipInfo(o);
+
+    const lines = table('פריטים בהזמנה', ['מוצר', { label: 'כמות', end: true }, { label: 'מחיר', end: true }, { label: 'סה"כ', end: true }],
+      o.lines.map((l) => h('tr', {},
+        td(h('span', {}, l.name, l.preorder ? h('span', { class: 'sub' }, 'הזמנה מוקדמת') : null, h('span', { class: 'sub' }, ltr(l.sku, 'mono')))),
+        td(UI.num(l.qty), 'end num'), td(UI.money(l.price), 'end num'), td(UI.money(l.price * l.qty), 'end num'))));
+    const sums = h('dl', { class: 'sums' },
+      h('dt', {}, 'סכום ביניים'), h('dd', { class: 'num' }, UI.money(o.subtotal)),
+      h('dt', {}, ship.method ? `משלוח · ${shipName(ship.method)}` : 'משלוח'), h('dd', { class: 'num' }, ship.cost ? UI.money(ship.cost) : 'חינם'),
+      h('dt', { class: 'total' }, 'סה"כ לתשלום'), h('dd', { class: 'total num' }, UI.money(o.total)),
+      h('dt', { class: 'vat' }, 'מתוכו מע"מ 18%'), h('dd', { class: 'vat num' }, UI.money2(o.vat)));
+
+    const timeline = h('ol', { class: 'timeline' }, o.timeline.slice().reverse().map((e) => h('li', { class: `tl-${e.status}` },
+      h('span', { class: 'tl-dot', 'aria-hidden': 'true' }),
+      h('div', {},
+        h('p', { class: 'tl-title' }, e.title || (SD.ORDER_STATUS[e.status] || {}).label || e.status),
+        h('p', { class: 'tl-meta' }, h('time', { datetime: e.at }, UI.dateTime(e.at)), ' · ', BY_LABEL[e.by] || e.by),
+        e.note ? h('p', { class: 'tl-note' }, e.note) : null))));
+
+    // פעולות. "שולמה" לא מופיע כאן כפתור: הוא נקבע רק באישור מהספק או באישור העברה עם אסמכתה (למטה)
+    const next = db.allowedNext(o.status).filter((s) => s !== 'paid');
+    const note = h('textarea', { id: 'status-note', rows: 2, maxlength: 300 });
+    const payBox = paymentStep(o, r, note);
+    const mine = next.filter((s) => (ACTION_ROLES[s] || []).includes(r));
+    const others = next.filter((s) => !(ACTION_ROLES[s] || []).includes(r));
+    const doAction = async (to) => {
+      const danger = to === 'cancelled' || to === 'refunded';
+      if (danger || (o.status === 'return_requested' && to === 'delivered')) {
+        const body = to === 'cancelled'
+          ? `ההזמנה ${o.id} תבוטל. המלאי יחזור${o.payment.status === 'paid' ? ', ותופק חשבונית זיכוי על מלוא הסכום' : ''}. אי אפשר לבטל את הפעולה הזאת.`
+          : to === 'refunded'
+            ? `יופק זיכוי של ${UI.money(o.total)} ללקוח על הזמנה ${o.id}. אי אפשר לבטל את הפעולה הזאת.`
+            : `בקשת ההחזרה תידחה וההזמנה תחזור למצב "נמסרה".`;
+        const ok = await confirmDialog(actionLabel(o.status, to), body, actionLabel(o.status, to), to !== 'delivered');
+        if (!ok) return;
+      }
+      const res = db.updateOrderStatus(o.id, to, { by: r, note: note.value });
+      if (res.ok) {
+        state.focusAfter = '#order-status';
+        render('data');
+        const doc = to === 'paid' && res.order.documents.length ? ` · ${res.order.documents[res.order.documents.length - 1].type} ${res.order.documents[res.order.documents.length - 1].number}` : '';
+        UI.toast(`הזמנה ${o.id}: ${SD.ORDER_STATUS[to].label}${doc}`);
+      } else {
+        UI.toast(res.error || 'הפעולה לא בוצעה', { kind: 'bad' });
+      }
+    };
+    const actions = next.length || payBox
+      ? h('div', { class: 'actions-box' },
+        payBox,
+        mine.length ? h('div', { class: 'action-btns' }, mine.map((s) => h('button', {
+          type: 'button', class: `btn ${s === 'cancelled' || s === 'refunded' ? 'btn-danger-ghost' : (s === mine[0] ? 'btn-primary' : 'btn-ghost')}`,
+          on: { click: () => doAction(s) },
+        }, actionLabel(o.status, s)))) : null,
+        others.length ? h('p', { class: 'hint' }, `${others.map((s) => actionLabel(o.status, s)).join(', ')}: שמור ל${[...new Set(others.flatMap((s) => ACTION_ROLES[s]).filter((x) => x !== r))].map(roleName).join(' או ')}.`) : null,
+        mine.length || (payBox && payBox.querySelector('form')) ? h('div', { class: 'field' }, h('label', { for: 'status-note' }, 'הערה לציר הזמן', h('span', { class: 'opt' }, ' (לא חובה)')), note) : null)
+      : h('p', { class: 'hint' }, 'ההזמנה סגורה. אין צעד נוסף.');
+
+    const docs = o.documents.length
+      ? h('ul', { class: 'doc-list' }, o.documents.map((d) => h('li', {},
+        h('span', {}, d.type, ' ', ltr(d.number, 'mono')),
+        h('span', { class: 'sub' }, UI.date(d.issuedAt), ' · ', h('span', { class: 'num' }, UI.money(d.amount))))))
+      : h('p', { class: 'hint' }, 'עדיין לא הופק מסמך. חשבונית מופקת אוטומטית כשההזמנה מסומנת כשולמה.');
+
+    const side = h('div', { class: 'detail-side' },
+      panel('לקוח', h('div', { class: 'stack' },
+        h('p', { class: 'big-name' }, can('customers') ? link(`#/customers/${encodeURIComponent(c.id)}`, c.name) : c.name,
+          h('span', { class: 'sub' }, c.type === 'B2B' ? `עסקי · ${c.company || ''}` : 'פרטי', c.city ? ` · ${c.city}` : '')),
+        contactBlock(`o-${o.id}`, c))),
+      panel('משלוח ותשלום', h('dl', { class: 'kv' },
+        h('dt', {}, 'משלוח'), h('dd', {}, ship.method ? shipName(ship.method) : '—'),
+        h('dt', {}, 'כתובת'), h('dd', {}, [ship.street, ship.city || c.city].filter(Boolean).join(', ') || '—'),
+        h('dt', {}, 'מעקב'), h('dd', {}, o.tracking ? h('span', {}, ltr(o.tracking.number, 'mono'), h('span', { class: 'sub' }, o.tracking.carrier)) : 'עוד לא נשלחה'),
+        h('dt', {}, 'אמצעי תשלום'), h('dd', {}, payName(o.payment.method), o.payment.method === 'card' && (o.payment.installments || 1) > 1 ? h('span', { class: 'sub' }, `${UI.num(o.payment.installments)} תשלומים`) : null),
+        h('dt', {}, 'מצב תשלום'), h('dd', {}, PAY_STATUS[o.payment.status] || o.payment.status, o.payment.paidAt ? h('span', { class: 'sub' }, UI.dateTime(o.payment.paidAt)) : null))),
+      panel('ניסיונות תשלום', paymentAttempts(o), { count: db.paymentsFor(o.id).length }),
+      panel('מסמכים', docs));
+
+    main.append(h('div', { class: 'page' },
+      h('nav', { class: 'crumbs', 'aria-label': 'מיקום' }, link('#/orders', UI.icon('chevron', 'crumb-ico'), 'הזמנות')),
+      h('header', { class: 'page-head' },
+        h('div', { class: 'page-title' },
+          h('h1', { id: 'page-title', tabindex: '-1' }, 'הזמנה ', ltr(o.id, 'mono')),
+          h('p', { class: 'lede' }, `התקבלה ${UI.dateTime(o.createdAt)} · ${plural(itemsCount(o), 'פריט אחד', 'פריטים')} · ${UI.money(o.total)}`)),
+        h('div', { class: 'page-actions', id: 'order-status', tabindex: '-1' }, h('span', { class: 'sr-only' }, 'סטטוס: '), UI.orderChip(o.status), h('span', { class: 'status-long' }, st.label))),
+      h('div', { class: 'detail' },
+        h('div', { class: 'detail-main' },
+          panel('הצעד הבא', actions, { cls: 'panel-actions' }),
+          panel('פריטים', h('div', {}, lines, sums)),
+          o.note ? panel('הערות', h('p', {}, o.note)) : null,
+          panel('ציר זמן', timeline)),
+        side)));
+  }
+
+  /* ---------- לקוחות ---------- */
+  VIEWS.customers = function (id) {
+    if (id) return customerDetail(id);
+    const orders = db.orders();
+    const rows = db.customers().map((c) => {
+      const mine = orders.filter((o) => o.customerId === c.id);
+      const paid = mine.filter((o) => o.payment.status === 'paid');
+      const last = mine.map((o) => o.createdAt).sort().pop() || null;
+      return { c, count: mine.length, ltv: paid.reduce((s, o) => s + o.total, 0), last };
+    });
+    const results = h('div', { class: 'results' });
+    function draw() {
+      UI.clear(results);
+      const q = state.customers.q.trim().toLowerCase();
+      const list = rows.filter(({ c }) => !q || [c.name, c.email, c.company, c.city].some((v) => String(v || '').toLowerCase().includes(q)))
+        .sort((a, b) => String(b.last || '').localeCompare(String(a.last || '')));
+      results.append(liveCount(plural(list.length, 'לקוח אחד', 'לקוחות')));
+      if (!list.length) { results.append(empty('לא נמצאו לקוחות', 'נסה חיפוש אחר.')); return; }
+      results.append(table('רשימת לקוחות', ['שם', 'סוג', 'עיר', { label: 'הזמנות', end: true }, { label: 'סך רכישות', end: true }, 'הזמנה אחרונה', 'דיוור'],
+        list.map(({ c, count, ltv, last }) => h('tr', {},
+          td(link(`#/customers/${encodeURIComponent(c.id)}`, c.name)),
+          td(h('span', {}, c.type === 'B2B' ? 'עסקי' : 'פרטי', c.company ? h('span', { class: 'sub' }, c.company) : null)),
+          td(c.city || '—'),
+          td(UI.num(count), 'end num'),
+          td(UI.money(ltv), 'end num'),
+          td(last ? h('time', { datetime: last }, UI.date(last)) : '—'),
+          td(c.marketing ? UI.chip('ok', 'מאשר/ת דיוור') : UI.chip('idle', 'לא מאשר/ת'))))));
+    }
+    main.append(h('div', { class: 'page' },
+      pageHead('לקוחות', 'כרטיס לקוח נפתח אוטומטית בהזמנה הראשונה. מייל זהה מצטרף לכרטיס הקיים.'),
+      h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' }, searchBox('customers-q', 'חיפוש לפי שם, מייל, חברה או עיר', state.customers.q, (v) => { state.customers.q = v; draw(); }))),
+      results));
+    draw();
+  };
+
+  function customerDetail(id) {
+    const c = db.customer(id);
+    if (!c) { main.append(h('div', { class: 'page' }, pageHead('הלקוח לא נמצא'), empty('אין לקוח עם המזהה הזה', '', link('#/customers', 'לכל הלקוחות')))); return; }
+    const orders = db.ordersFor(id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const tickets = db.ticketsFor(id);
+    const matching = leads.filter((l) => normEmail(l.Email) === normEmail(c.email));
+    const ltv = orders.filter((o) => o.payment.status === 'paid').reduce((s, o) => s + o.total, 0);
+
+    const ordersBox = orders.length
+      ? table('הזמנות של הלקוח', ['מס\' הזמנה', 'תאריך', { label: 'סה"כ', end: true }, 'סטטוס'], orders.map((o) => h('tr', {},
+        td(orderLink(o.id)), td(UI.date(o.createdAt)), td(UI.money(o.total), 'end num'), td(UI.orderChip(o.status)))))
+      : empty('אין הזמנות', '');
+    const ticketsBox = tickets.length
+      ? h('ul', { class: 'plain-list' }, tickets.map((t) => h('li', {},
+        link(`#/tickets/${encodeURIComponent(t.id)}`, t.subject), ' ', UI.chip(TICKET_KIND[t.status], SD.TICKET_STATUS[t.status].label),
+        h('span', { class: 'sub' }, `${SD.TICKET_TYPES[t.type]} · ${UI.date(t.createdAt)}`))))
+      : h('p', { class: 'hint' }, 'אין פניות שירות.');
+    const leadsBox = matching.length
+      ? h('ul', { class: 'plain-list' }, matching.map((l) => h('li', {}, UI.chip(LEAD_KIND[l.Status] || 'idle', LC.STATUS_LABELS_HE[l.Status] || l.Status), ' ', l.Interest || 'ליד', h('span', { class: 'sub' }, LEAD_SOURCE[l.Source] || l.Source))))
+      : h('p', { class: 'hint' }, 'אין לידים עם המייל הזה.');
+
+    main.append(h('div', { class: 'page' },
+      h('nav', { class: 'crumbs', 'aria-label': 'מיקום' }, link('#/customers', UI.icon('chevron', 'crumb-ico'), 'לקוחות')),
+      pageHead(c.name, `${c.type === 'B2B' ? `לקוח עסקי · ${c.company || ''}` : 'לקוח פרטי'} · ${c.city || ''} · לקוח מאז ${UI.date(c.since)}`),
+      h('div', { class: 'detail' },
+        h('div', { class: 'detail-main' },
+          panel('הזמנות', ordersBox, { count: orders.length }),
+          panel('פניות שירות', ticketsBox, { count: tickets.length }),
+          panel('לידים קשורים', leadsBox)),
+        h('div', { class: 'detail-side' },
+          panel('פרטי קשר', contactBlock(`c-${c.id}`, c)),
+          panel('סיכום', h('dl', { class: 'kv' },
+            h('dt', {}, 'סך רכישות ששולמו'), h('dd', { class: 'num' }, UI.money(ltv)),
+            h('dt', {}, 'הזמנות'), h('dd', { class: 'num' }, UI.num(orders.length)),
+            h('dt', {}, 'דיוור שיווקי'), h('dd', {}, c.marketing ? `אישר/ה ב-${UI.date(c.marketingAt)}` : 'לא אישר/ה. אין לשלוח דיוור שיווקי.')))))));
+  }
+
+  /* ---------- לידים ---------- */
+  VIEWS.leads = function () {
+    const results = h('div', { class: 'results' });
+    const statuses = LC.STATUSES;
+    function draw() {
+      UI.clear(results);
+      const list = LC.sortLeads(LC.searchLeads(leads, { q: state.leads.q }), { by: 'Created', dir: 'desc' });
+      const countsBy = LC.countByStatus(list);
+      results.append(liveCount(`${UI.num(list.length)} לידים`));
+      if (leadsWarning) results.append(h('p', { class: 'notice notice-warn' }, 'רשימת הלידים בדפדפן הזה לא נקראה כראוי. אפשר לאפס אותה בהגדרות.'));
+      if (!list.length) { results.append(empty('אין לידים', state.leads.q ? 'אין התאמה לחיפוש.' : 'לידים חדשים יופיעו כאן מטופס יצירת הקשר בחנות או מהוספה ידנית.')); return; }
+      const statusSelect = (l) => {
+        const sid = `lead-st-${l.id}`;
+        const sel = h('select', { id: sid, class: 'lead-status' });
+        statuses.forEach((s) => sel.append(h('option', { value: s, selected: s === l.Status }, LC.STATUS_LABELS_HE[s])));
+        sel.addEventListener('change', async () => {
+          const res = await leadsStore.update(l.id, { Status: sel.value });
+          if (res.ok) {
+            await loadLeads();
+            state.focusAfter = `#${CSS.escape(sid)}`;
+            render('data');
+            UI.toast(`${l.Name}: ${LC.STATUS_LABELS_HE[sel.value]}`);
+          } else {
+            UI.toast(Object.values(res.errors || {})[0] || res.message || 'העדכון נכשל', { kind: 'bad' });
+          }
+        });
+        return h('div', { class: 'inline-field bare' }, h('label', { for: sid, class: 'sr-only' }, `סטטוס הליד של ${l.Name}`), sel);
+      };
+      if (state.leads.view === 'board') {
+        results.append(h('div', { class: 'board-wrap', tabindex: '0', role: 'region', 'aria-label': 'לוח לידים לפי סטטוס' }, h('div', { class: 'board' }, statuses.map((s) => {
+          const col = list.filter((l) => l.Status === s);
+          return h('section', { class: 'board-col', 'aria-labelledby': `col-${s}` },
+            h('h2', { id: `col-${s}`, class: 'board-head' }, UI.chip(LEAD_KIND[s] || 'idle', LC.STATUS_LABELS_HE[s]), h('span', { class: 'count num' }, UI.num(countsBy[s] || 0))),
+            col.length ? h('ul', { class: 'cards' }, col.map((l) => h('li', { class: 'lead-card' },
+              h('p', { class: 'lead-name' }, l.Name),
+              l.Company ? h('p', { class: 'sub' }, l.Company) : null,
+              l.Interest ? h('p', { class: 'lead-interest' }, l.Interest) : null,
+              h('p', { class: 'lead-meta' }, ltr(UI.maskEmail(l.Email)), ' · ', LEAD_SOURCE[l.Source] || l.Source),
+              statusSelect(l)))) : h('p', { class: 'mini-empty' }, 'ריק'));
+        }))));
+      } else {
+        results.append(table('רשימת לידים', ['שם', 'חברה', 'עניין', 'מקור', 'נוצר', 'סטטוס'], list.map((l) => h('tr', {},
+          td(h('span', {}, l.Name, h('span', { class: 'sub' }, ltr(UI.maskEmail(l.Email))))),
+          td(l.Company || '—'), td(l.Interest || '—'), td(LEAD_SOURCE[l.Source] || l.Source),
+          td(l.Created ? UI.date(l.Created) : '—'), td(statusSelect(l))))));
+      }
+    }
+
+    // טופס הוספה
+    const form = h('form', { class: 'add-form', novalidate: true, 'aria-labelledby': 'lead-form-title' },
+      h('h2', { id: 'lead-form-title' }, 'ליד חדש'),
+      h('div', { class: 'form-grid' },
+        UI.field({ id: 'lead-name', label: 'שם מלא', autocomplete: 'off' }),
+        UI.field({ id: 'lead-email', label: 'מייל', type: 'email', dir: 'ltr', inputmode: 'email' }),
+        UI.field({ id: 'lead-phone', label: 'טלפון', type: 'tel', dir: 'ltr', optional: true, inputmode: 'tel' }),
+        UI.field({ id: 'lead-company', label: 'חברה', optional: true }),
+        UI.field({ id: 'lead-interest', label: 'במה מתעניין/ת', optional: true }),
+        UI.field({ id: 'lead-source', label: 'מקור', type: 'select', value: 'Manual', options: LC.SOURCES.map((s) => ({ value: s, label: LEAD_SOURCE[s] || s })) })),
+      h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-primary', type: 'submit' }, UI.icon('plus'), 'הוספת ליד')));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const val = (k) => form.querySelector(`#lead-${k}`).value;
+      const res = await leadsStore.create({ Name: val('name'), Email: val('email'), Phone: val('phone'), Company: val('company'), Interest: val('interest'), Source: val('source'), Status: 'New' });
+      if (!res.ok) {
+        UI.showErrors(form, res.errors || {}, { Name: 'lead-name', Email: 'lead-email', Phone: 'lead-phone', Company: 'lead-company', Interest: 'lead-interest', Source: 'lead-source' });
+        if (res.error === 'storage') UI.toast(res.message, { kind: 'bad' });
+        return;
+      }
+      await loadLeads();
+      state.leads.q = '';
+      state.focusAfter = '#lead-name';
+      render('data');
+      UI.toast(`הליד ${res.lead.Name} נוסף`);
+    });
+
+    main.append(h('div', { class: 'page' },
+      pageHead('לידים', 'פניות של לקוחות פוטנציאליים. מייל שכבר קיים לא נפתח פעמיים.'),
+      h('div', { class: 'toolbar' },
+        segmented('תצוגה', [{ value: 'board', label: 'לוח' }, { value: 'list', label: 'רשימה' }], state.leads.view, (v) => { state.leads.view = v; state.focusAfter = '.seg-tabs [aria-pressed="true"]'; render('data'); }),
+        h('div', { class: 'toolbar-row' }, searchBox('leads-q', 'חיפוש לפי שם, מייל או חברה', state.leads.q, (v) => { state.leads.q = v; draw(); }))),
+      results,
+      addPanel('leads', 'הוספת ליד ידנית', form)));
+    draw();
+  };
+
+  /* ---------- פניות שירות ---------- */
+  VIEWS.tickets = function (id) {
+    if (id) return ticketDetail(id);
+    const all = db.tickets();
+    const byId = customersById();
+    const filters = [
+      { value: 'open', label: 'ממתינות לנו', count: all.filter((t) => t.status === 'open').length },
+      { value: 'waiting', label: 'ממתינות ללקוח', count: all.filter((t) => t.status === 'waiting').length },
+      { value: 'resolved', label: 'טופלו', count: all.filter((t) => t.status === 'resolved').length },
+      { value: 'all', label: 'הכל', count: all.length },
+    ];
+    const list = all.filter((t) => state.tickets.filter === 'all' || t.status === state.tickets.filter)
+      .sort((a, b) => lastActivity(b).localeCompare(lastActivity(a)));
+    const body = list.length
+      ? table('פניות שירות', ['פנייה', 'נושא', 'סוג', 'לקוח', 'הזמנה', 'עדכון אחרון', 'מצב'], list.map((t) => h('tr', {},
+        td(link(`#/tickets/${encodeURIComponent(t.id)}`, ltr(t.id, 'mono'))),
+        td(t.subject),
+        td(SD.TICKET_TYPES[t.type] || t.type),
+        td((byId[t.customerId] || {}).name || '—'),
+        td(t.orderId ? orderLink(t.orderId) : '—'),
+        td(UI.relDay(lastActivity(t))),
+        td(UI.chip(TICKET_KIND[t.status], SD.TICKET_STATUS[t.status].label)))))
+      : empty('אין פניות כאן', state.tickets.filter === 'open' ? 'כל הפניות נענו.' : '');
+    main.append(h('div', { class: 'page' },
+      pageHead('פניות שירות', 'פניות מהאזור האישי של הלקוחות: החזרות, אחריות, משלוחים ושאלות.'),
+      h('div', { class: 'toolbar' }, segmented('סינון פניות', filters, state.tickets.filter, (v) => { state.tickets.filter = v; state.focusAfter = '.seg-tabs [aria-pressed="true"]'; render('data'); })),
+      liveCount(plural(list.length, 'פנייה אחת', 'פניות')),
+      body));
+  };
+
+  function ticketDetail(id) {
+    const t = db.tickets().find((x) => x.id === id);
+    if (!t) { main.append(h('div', { class: 'page' }, pageHead('הפנייה לא נמצאה'), empty('אין פנייה עם המזהה הזה', '', link('#/tickets', 'לכל הפניות')))); return; }
+    const c = db.customer(t.customerId) || { name: '—' };
+    const thread = h('ol', { class: 'thread' }, t.messages.map((m) => h('li', { class: `msg msg-${m.from}` },
+      h('p', { class: 'msg-meta' }, h('strong', {}, m.from === 'customer' ? c.name : m.from === 'assistant' ? 'עוזר השירות' : 'צוות החנות'), ' · ', h('time', { datetime: m.at }, UI.dateTime(m.at))),
+      h('p', { class: 'msg-text' }, m.text))));
+
+    const form = h('form', { class: 'reply-form', novalidate: true, 'aria-labelledby': 'reply-title' },
+      h('h2', { id: 'reply-title' }, 'תשובה ללקוח'),
+      UI.field({ id: 'reply-text', label: 'ההודעה', type: 'textarea', rows: 4, help: 'התשובה נשמרת בפנייה ומוצגת ללקוח באזור האישי.' }),
+      h('div', { class: 'form-row' },
+        UI.field({ id: 'reply-status', label: 'מצב הפנייה אחרי התשובה', type: 'select', value: t.status === 'resolved' ? 'resolved' : 'waiting', options: Object.keys(SD.TICKET_STATUS).map((s) => ({ value: s, label: SD.TICKET_STATUS[s].label })) }),
+        h('button', { class: 'btn btn-primary', type: 'submit' }, 'שליחת תשובה')));
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const res = db.replyTicket(t.id, { from: 'staff', text: form.querySelector('#reply-text').value, status: form.querySelector('#reply-status').value });
+      if (!res.ok) { UI.showErrors(form, res.errors || {}, { text: 'reply-text' }); if (res.error) UI.toast(res.error, { kind: 'bad' }); return; }
+      state.focusAfter = '#ticket-status';
+      render('data');
+      UI.toast(`התשובה נשמרה בפנייה ${t.id}`);
+    });
+
+    const setStatus = (s) => { const res = db.setTicketStatus(t.id, s); if (res.ok) { state.focusAfter = '#ticket-status'; render('data'); UI.toast(`הפנייה ${t.id}: ${SD.TICKET_STATUS[s].label}`); } };
+    main.append(h('div', { class: 'page' },
+      h('nav', { class: 'crumbs', 'aria-label': 'מיקום' }, link('#/tickets', UI.icon('chevron', 'crumb-ico'), 'פניות שירות')),
+      h('header', { class: 'page-head' },
+        h('div', { class: 'page-title' }, heading(t.subject), h('p', { class: 'lede' }, ltr(t.id, 'mono'), ` · ${SD.TICKET_TYPES[t.type]} · נפתחה ${UI.dateTime(t.createdAt)}`)),
+        h('div', { class: 'page-actions', id: 'ticket-status', tabindex: '-1' }, h('span', { class: 'sr-only' }, 'מצב: '), UI.chip(TICKET_KIND[t.status], SD.TICKET_STATUS[t.status].label))),
+      h('div', { class: 'detail' },
+        h('div', { class: 'detail-main' }, panel('שיחה', thread, { count: t.messages.length }), h('section', { class: 'panel' }, form)),
+        h('div', { class: 'detail-side' },
+          panel('לקוח', h('div', { class: 'stack' }, h('p', { class: 'big-name' }, can('customers') ? link(`#/customers/${encodeURIComponent(c.id)}`, c.name) : c.name), contactBlock(`t-${t.id}`, c))),
+          t.orderId ? panel('הזמנה', h('p', {}, orderLink(t.orderId), ' ', (() => { const o = db.order(t.orderId); return o ? UI.orderChip(o.status) : null; })())) : null,
+          panel('שינוי מצב', h('div', { class: 'action-btns' }, Object.keys(SD.TICKET_STATUS).filter((s) => s !== t.status).map((s) => h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => setStatus(s) } }, `סימון: ${SD.TICKET_STATUS[s].label}`))))))));
+  }
+
+  /* ---------- משימות ---------- */
+  function relatedLink(rel) {
+    if (!rel) return null;
+    if (rel.type === 'order') return orderLink(rel.id);
+    if (rel.type === 'ticket') return link(`#/tickets/${encodeURIComponent(rel.id)}`, ltr(rel.id, 'mono'));
+    if (rel.type === 'product') return link(`#/products?sku=${encodeURIComponent(rel.id)}`, ltr(rel.id, 'mono'));
+    return ltr(rel.id, 'mono');
+  }
+
+  function taskItem(x, opts) {
+    const t = todayIso();
+    const overdue = x.status !== 'done' && x.due < t;
+    const dueToday = x.status !== 'done' && x.due === t;
+    const bid = `task-${x.id}`;
+    const set = (s) => { const res = db.setTaskStatus(x.id, s); if (res.ok) { state.focusAfter = `#${CSS.escape(bid)}`; render('data'); UI.toast(`${x.title}: ${SD.TASK_STATUS[s].label}`); } };
+    const btns = x.status === 'open'
+      ? [h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: bid, on: { click: () => set('in_progress') } }, 'התחלה'), h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => set('done') } }, UI.icon('check'), 'סיום')]
+      : x.status === 'in_progress'
+        ? [h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: bid, on: { click: () => set('done') } }, UI.icon('check'), 'סיום')]
+        : [h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: bid, on: { click: () => set('open') } }, 'פתיחה מחדש')];
+    return h('li', { class: `task${overdue ? ' is-overdue' : ''}${x.status === 'done' ? ' is-done' : ''}` },
+      h('div', { class: 'task-main' },
+        h('p', { class: 'task-title' }, x.title),
+        h('p', { class: 'task-meta' },
+          overdue ? UI.chip('bad', 'באיחור') : dueToday ? UI.chip('warn', 'להיום') : null,
+          x.priority === 'high' ? UI.chip('warn', SD.PRIORITY.high) : null,
+          (opts && opts.compact) ? null : UI.chip(TASK_KIND[x.status], SD.TASK_STATUS[x.status].label),
+          h('span', {}, `יעד ${UI.date(x.due)} (${UI.relDay(x.due)})`),
+          h('span', {}, roleName(x.role)),
+          x.related ? h('span', {}, relatedLink(x.related)) : null)),
+      h('div', { class: 'task-actions' }, btns));
+  }
+
+  VIEWS.tasks = function () {
+    const all = db.tasks();
+    const r = role();
+    const byRole = (x) => state.tasks.role === 'all' || x.role === state.tasks.role;
+    const tabs = Object.keys(SD.TASK_STATUS).map((s) => ({ value: s, label: SD.TASK_STATUS[s].label, count: all.filter((x) => x.status === s && byRole(x)).length }));
+    const list = all.filter((x) => x.status === state.tasks.tab && byRole(x))
+      .sort((a, b) => a.due.localeCompare(b.due) || (a.priority === 'high' ? -1 : 0) - (b.priority === 'high' ? -1 : 0));
+    const roleOptions = [{ value: 'all', label: 'כל התפקידים' }].concat(db.roles().map((ro) => ({ value: ro.id, label: ro.id === r ? `${ro.name} (אני)` : ro.name })));
+
+    const form = h('form', { class: 'add-form', novalidate: true, 'aria-labelledby': 'task-form-title' },
+      h('h2', { id: 'task-form-title' }, 'משימה חדשה'),
+      h('div', { class: 'form-grid' },
+        UI.field({ id: 'task-title', label: 'מה צריך לעשות', wide: true, maxlength: 160 }),
+        UI.field({ id: 'task-due', label: 'תאריך יעד', type: 'date', value: todayIso(), dir: 'ltr' }),
+        UI.field({ id: 'task-priority', label: 'עדיפות', type: 'select', value: 'normal', options: Object.keys(SD.PRIORITY).map((p) => ({ value: p, label: SD.PRIORITY[p] })) }),
+        UI.field({ id: 'task-role', label: 'אחראי/ת', type: 'select', value: r, options: db.roles().map((ro) => ({ value: ro.id, label: ro.name })) })),
+      h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-primary', type: 'submit' }, UI.icon('plus'), 'הוספת משימה')));
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const due = form.querySelector('#task-due').value;
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(due)) { UI.showErrors(form, { due: 'נא לבחור תאריך' }, { due: 'task-due' }); return; }
+      const res = db.addTask({ title: form.querySelector('#task-title').value, due, priority: form.querySelector('#task-priority').value, role: form.querySelector('#task-role').value });
+      if (!res.ok) { UI.showErrors(form, res.errors || {}, { title: 'task-title' }); return; }
+      state.tasks.tab = 'open';
+      state.focusAfter = '#task-title';
+      render('data');
+      UI.toast('המשימה נוספה');
+    });
+
+    main.append(h('div', { class: 'page' },
+      pageHead('משימות', 'משימות נפתחות אוטומטית מהזמנות ופניות, ואפשר להוסיף ידנית.'),
+      h('div', { class: 'toolbar' },
+        segmented('מצב משימה', tabs, state.tasks.tab, (v) => { state.tasks.tab = v; state.focusAfter = '.seg-tabs [aria-pressed="true"]'; render('data'); }),
+        h('div', { class: 'toolbar-row' }, selectBox('tasks-role', 'תפקיד', roleOptions, state.tasks.role, (v) => { state.tasks.role = v; state.focusAfter = '#tasks-role'; render('data'); }))),
+      liveCount(plural(list.length, 'משימה אחת', 'משימות')),
+      list.length ? h('ul', { class: 'task-list' }, list.map((x) => taskItem(x))) : empty('אין משימות כאן', state.tasks.tab === 'open' ? 'אין משימות פתוחות בסינון הזה.' : ''),
+      addPanel('tasks', 'הוספת משימה', form)));
+  };
+
+  /* ---------- מוצרים ומלאי ---------- */
+  VIEWS.products = function () {
+    if (state.query.has('low')) state.products.low = true;
+    const focusSku = state.query.get('sku');
+    if (state.query.toString()) history.replaceState(null, '', '#/products');
+    state.query = new URLSearchParams();
+    const all = db.products();
+    const cats = [{ value: '', label: 'כל הקטגוריות' }].concat(db.categories().map((c) => ({ value: c.id, label: c.name })));
+    const list = all.filter((p) => (!state.products.category || p.category === state.products.category) && (!state.products.low || (!p.preorder && p.stock <= 3)));
+    const stockChip = (p) => (p.stock === 0 && p.preorder ? UI.chip('warn', 'הזמנה מוקדמת') : p.stock === 0 ? UI.chip('bad', 'אזל') : p.stock <= 3 ? UI.chip('warn', 'מלאי נמוך') : UI.chip('ok', 'במלאי'));
+    const rows = list.map((p) => {
+      const iid = `stock-${p.sku}`;
+      const input = h('input', { id: iid, type: 'number', min: 0, max: 9999, step: 1, value: p.stock, inputmode: 'numeric', class: 'stock-input', dir: 'ltr' });
+      const save = () => {
+        const res = db.setStock(p.sku, input.value);
+        if (res.ok) { state.focusAfter = `#${CSS.escape(iid)}`; render('data'); UI.toast(`מלאי ${p.brand} ${p.model}: ${UI.num(Number(input.value))}`); } else UI.toast(res.error, { kind: 'bad' });
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+      return h('tr', { class: focusSku === p.sku ? 'is-target' : null },
+        td(UI.productMedia(p, { size: 'thumb' }), 'thumb-cell'),
+        td(h('span', {}, ltr(`${p.brand} ${p.model}`), h('span', { class: 'sub' }, ltr(p.sku, 'mono')))),
+        td(catName(p.category)),
+        td(UI.money(p.price), 'end num'),
+        td(h('div', { class: 'stock-edit' }, h('label', { for: iid, class: 'sr-only' }, `מלאי של ${p.brand} ${p.model}`), input,
+          h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: save } }, 'שמירה', h('span', { class: 'sr-only' }, ` מלאי ${p.model}`)))),
+        td(stockChip(p)));
+    });
+    main.append(h('div', { class: 'page' },
+      pageHead('מוצרים ומלאי', 'המלאי יורד אוטומטית בכל הזמנה, וחוזר בביטול. עדכון ידני: כותבים כמות ושומרים.'),
+      h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' },
+        selectBox('products-cat', 'קטגוריה', cats, state.products.category, (v) => { state.products.category = v; state.focusAfter = '#products-cat'; render('data'); }),
+        h('label', { class: 'check inline-check' }, (() => { const cb = h('input', { type: 'checkbox', id: 'products-low', checked: state.products.low }); cb.addEventListener('change', () => { state.products.low = cb.checked; state.focusAfter = '#products-low'; render('data'); }); return cb; })(), 'רק מלאי נמוך ואזל'))),
+      liveCount(`${UI.num(list.length)} מוצרים`),
+      list.length ? table('מוצרים ומלאי', [{ label: 'תמונה', sr: true }, 'דגם', 'קטגוריה', { label: 'מחיר', end: true }, 'מלאי', 'מצב'], rows, { cls: 'products-table' }) : empty('אין מוצרים בסינון הזה', '')));
+    if (focusSku) setTimeout(() => { const el = document.getElementById(`stock-${focusSku}`); if (el) el.scrollIntoView({ block: 'center' }); }, 0);
+  };
+
+  /* ---------- תיק תמונות ---------- */
+  /* לכל מוצר: איך הוא נראה היום בחנות, אילו צילומים צריך, ומאיפה אפשר להביא. הבחירות נשמרות ב-store-db */
+  const KIND_NAME = {
+    laptop: 'מחשב נייד', phone: 'סמארטפון', foldable: 'סמארטפון מתקפל', headphones: 'אוזניות קשת', earbuds: 'אוזניות אלחוטיות',
+    soundbar: 'מקרן קול', console: 'קונסולה', handheld: 'קונסולה ניידת', mouse: 'עכבר', monitor: 'מסך מחשב', tv: 'טלוויזיה',
+    camera: 'מצלמה', drone: 'רחפן', gimbal: 'מצלמת כיס', watch: 'שעון חכם', 'watch-round': 'שעון חכם עגול', keyboard: 'מקלדת',
+  };
+  const DISPLAY_NAME = { auto: 'תמונה כשיש, אחרת איור', art: 'תמיד איור' };
+  const IMAGE_FROM = { ai: 'נוצרה ב-AI, להמחשה', similar: 'דגם דומה, להמחשה', photo: 'צילום המוצר' };
+
+  /* CSV לאקסל: BOM לעברית, מרכאות לכל תא, ותא שמתחיל ב-= + - @ מקבל גרש כדי שלא ירוץ כנוסחה */
+  function csvCell(value) {
+    let s = String(value === null || value === undefined ? '' : value);
+    if (/^[=+\-@]/u.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/gu, '""')}"`;
+  }
+  function mediaCsv() {
+    const plan = db.mediaPlan();
+    const choices = db.mediaChoices();
+    const srcName = (id) => (plan.sources.find((s) => s.id === id) || {}).name || '';
+    const head = ['מק"ט', 'מותג', 'דגם', 'קטגוריה', 'סוג', 'תמונה נוכחית', 'מקור מועדף', 'הערה', 'מה מציגים בחנות', 'צילומים נדרשים', 'שם הקובץ'];
+    const rows = db.products().map((p) => {
+      const c = choices[p.sku] || {};
+      return [p.sku, p.brand, p.model, catName(p.category), KIND_NAME[p.kind] || p.kind, IMAGE_FROM[db.imageSource(p.sku)] || 'אין, מוצג איור',
+        srcName(c.source) || 'לא נבחר', c.note || '', DISPLAY_NAME[c.display || 'auto'], (plan.shots[p.kind] || []).join(' | '), `${p.sku}.webp`];
+    });
+    return `﻿${[head].concat(rows).map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  }
+  function downloadMediaCsv() {
+    const url = URL.createObjectURL(new Blob([mediaCsv()], { type: 'text/csv;charset=utf-8' }));
+    const a = h('a', { href: url, download: `shon-electronics-images-${todayIso()}.csv`, hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    UI.toast('רשימת התמונות ירדה כקובץ CSV');
+  }
+
+  VIEWS.media = function () {
+    const plan = db.mediaPlan();
+    const choices = db.mediaChoices();
+    const all = db.products();
+    const icons = window.SEIcons ? window.SEIcons.kinds : [];
+    const hasSource = (p) => !!(choices[p.sku] || {}).source;
+    const withArt = all.filter((p) => icons.includes(p.kind)).length;
+    const withPhoto = all.filter((p) => db.hasPhoto(p.sku)).length;
+    const withAi = all.filter((p) => db.imageSource(p.sku) === 'ai').length;
+    const picked = all.filter(hasSource).length;
+    const cats = [{ value: '', label: 'כל הקטגוריות' }].concat(db.categories().map((c) => ({ value: c.id, label: c.name })));
+    const list = all.filter((p) => (!state.media.category || p.category === state.media.category)
+      && (state.media.filter !== 'open' || !hasSource(p)) && (state.media.filter !== 'picked' || hasSource(p)));
+
+    const kpi = (label, value, context, kind) => h('li', { class: `kpi${kind ? ` kpi-${kind}` : ''}` },
+      h('p', { class: 'kpi-label' }, label), h('p', { class: 'kpi-value num' }, value), h('p', { class: 'kpi-context' }, context));
+    const kpis = h('ul', { class: 'kpis kpis-4', 'aria-label': 'מצב התמונות' },
+      kpi('מוצרים בחנות', UI.num(all.length), 'כל המוצרים בקטלוג'),
+      kpi('עם איור קו', UI.num(withArt), withPhoto ? 'מוצג כשאין תמונה, או כשבוחרים "תמיד איור"' : 'מוכן ומוצג בחנות עכשיו'),
+      kpi('עם תמונה', UI.num(withPhoto), withPhoto ? (withAi ? `${UI.num(withAi)} נוצרו ב-AI ומסומנות "להמחשה"` : 'צילומים בתיקיית המוצרים') : 'עוד אין תמונות', withPhoto ? null : 'warn'),
+      kpi('נבחר מקור', UI.num(picked), `מתוך ${UI.num(all.length)} מוצרים`));
+
+    const card = (p) => {
+      const c = choices[p.sku] || {};
+      const key = p.sku;
+      const name = `${p.brand} ${p.model}`;
+      const save = (patch, focusSel) => {
+        const res = db.setMediaChoice(p.sku, patch);
+        if (!res.ok) { UI.toast(res.error, { kind: 'bad' }); return; }
+        state.focusAfter = focusSel;
+        render('data');
+        UI.toast(`נשמר: ${name}`);
+      };
+      const srcId = `src-${key}`;
+      const srcSel = h('select', { id: srcId, 'aria-describedby': `${srcId}-help` });
+      [{ id: '', name: 'עוד לא נבחר' }].concat(plan.sources).forEach((s) => srcSel.append(h('option', { value: s.id, selected: (c.source || '') === s.id }, s.name)));
+      srcSel.addEventListener('change', () => save({ source: srcSel.value }, `#${CSS.escape(srcId)}`));
+      const hint = (plan.sources.find((s) => s.id === c.source) || {}).hint || 'בוחרים מאיפה להביא את הצילום. ההורדה עצמה רק אחרי אישור הרשימה.';
+      const noteId = `note-${key}`;
+      const note = h('input', { id: noteId, type: 'text', value: c.note || '', maxlength: 200, dir: 'auto', autocomplete: 'off', placeholder: 'למשל: שם החנות, צבע, זווית' });
+      // ההערה נשמרת ביציאה מהשדה. מחכים שהפוקוס יעבור, כדי שהציור מחדש ישאיר אותו איפה שהמשתמש הגיע (Tab או לחיצה)
+      note.addEventListener('change', () => setTimeout(() => save({ note: note.value }, null), 0));
+      const disp = h('fieldset', { class: 'field mcard-display' }, h('legend', {}, 'מה מציגים בחנות'),
+        ['auto', 'art'].map((v) => {
+          const rid = `disp-${key}-${v}`;
+          const radio = h('input', { type: 'radio', id: rid, name: `disp-${key}`, value: v, checked: (c.display || 'auto') === v });
+          radio.addEventListener('change', () => { if (radio.checked) save({ display: v }, `#${CSS.escape(rid)}`); });
+          return h('label', { class: 'check', for: rid }, radio, DISPLAY_NAME[v]);
+        }));
+      return h('li', { class: 'mcard' },
+        h('div', { class: 'mcard-media', 'aria-hidden': 'true' }, UI.productMedia(p)),
+        h('div', { class: 'mcard-body' },
+          h('h2', { class: 'mcard-title' }, ltr(name), h('span', { class: 'sub' }, ltr(p.sku, 'mono'), ` · ${catName(p.category)} · ${KIND_NAME[p.kind] || p.kind}`)),
+          h('p', { class: 'mcard-chips' },
+            icons.includes(p.kind) ? UI.chip('ok', 'איור: מוכן') : UI.chip('bad', 'איור: חסר'),
+            !db.hasPhoto(p.sku) ? UI.chip('warn', 'תמונה: חסרה') : db.imageSource(p.sku) === 'photo' ? UI.chip('ok', 'תמונה: צילום') : UI.chip('info', 'תמונה: AI, להמחשה')),
+          h('div', { class: 'stack-sm' }, h('h3', {}, 'צילומים נדרשים'), h('ol', { class: 'shot-list' }, (plan.shots[p.kind] || []).map((s) => h('li', {}, s)))),
+          h('dl', { class: 'kv' },
+            h('dt', {}, 'תמונה נוכחית'), h('dd', {}, IMAGE_FROM[db.imageSource(p.sku)] || 'אין, מוצג איור'),
+            h('dt', {}, 'שם הקובץ'), h('dd', {}, ltr(`${p.sku}.webp`, 'mono')),
+            h('dt', {}, 'לחיפוש'), h('dd', {}, ltr(name))),
+          h('div', { class: 'field' }, h('label', { for: srcId }, 'מקור מועדף לצילום'), srcSel, h('p', { class: 'help', id: `${srcId}-help` }, hint)),
+          h('div', { class: 'field' }, h('label', { for: noteId }, 'הערה', h('span', { class: 'opt' }, ' (לא חובה)')), note),
+          disp));
+    };
+
+    const csvBtn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'media-csv', on: { click: downloadMediaCsv } }, 'הורדת הרשימה (CSV)');
+    main.append(h('div', { class: 'page' },
+      pageHead('תיק תמונות', 'לכל מוצר: איך הוא נראה היום בחנות, אילו צילומים צריך, ומאיפה אפשר להביא אותם. בוחרים מקור, ומקבלים רשימה מסודרת להורדה.', csvBtn),
+      kpis,
+      panel('איך מכינים תמונה', h('div', { class: 'stack' },
+        h('p', {}, h('strong', {}, 'פורמט: '), ltr(plan.file), `, ${plan.format}, בתיקייה `, ltr(plan.folder, 'mono'), '.'),
+        h('p', {}, h('strong', {}, 'זכויות: '), plan.rights),
+        plan.ai ? h('p', {}, h('strong', {}, 'תמונות AI: '), plan.ai) : null,
+        h('p', { class: 'hint' }, 'הבחירות כאן נשמרות בדפדפן הזה, כמו שאר נתוני המערכת. "תמיד איור" משפיע על החנות מיד. תמונה חדשה מופיעה אחרי שהקובץ נוסף לתיקייה ולרשימת התמונות בקוד.'))),
+      h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' },
+        selectBox('media-cat', 'קטגוריה', cats, state.media.category, (v) => { state.media.category = v; state.focusAfter = '#media-cat'; render('data'); }),
+        segmented('סינון לפי מקור', [
+          { value: '', label: 'הכול', count: all.length },
+          { value: 'open', label: 'בלי מקור', count: all.length - picked },
+          { value: 'picked', label: 'נבחר מקור', count: picked },
+        ], state.media.filter, (v) => { state.media.filter = v; state.focusAfter = '.seg-tabs [aria-pressed="true"]'; render('data'); }))),
+      liveCount(`${UI.num(list.length)} מוצרים`),
+      list.length ? h('ul', { class: 'mcards', 'aria-label': 'מוצרים ותמונות' }, list.map(card)) : empty('אין מוצרים בסינון הזה', '')));
+  };
+
+  /* ---------- יומן אוטומציות ---------- */
+  VIEWS.automations = function () {
+    const all = db.automations();
+    const flows = [{ value: '', label: 'כל התהליכים' }].concat(Object.keys(SD.FLOWS).map((f) => ({ value: f, label: SD.FLOWS[f] })));
+    const sts = [{ value: '', label: 'כל המצבים' }].concat(Object.keys(AUT_STATUS).map((s) => ({ value: s, label: AUT_STATUS[s][1] })));
+    const list = all.filter((a) => (!state.automations.flow || a.flow === state.automations.flow) && (!state.automations.status || a.status === state.automations.status));
+    const attention = all.filter((a) => a.status !== 'ok').length;
+    const refCell = (ref) => {
+      if (!ref) return '—';
+      if (/^SE-\d+$/u.test(ref)) return db.order(ref) ? orderLink(ref) : ltr(ref, 'mono');
+      if (/^T-\d+$/u.test(ref)) return link(`#/tickets/${encodeURIComponent(ref)}`, ltr(ref, 'mono'));
+      if (ref.includes('@')) return ltr(UI.maskEmail(ref));
+      return ltr(ref, 'mono');
+    };
+    main.append(h('div', { class: 'page' },
+      pageHead('יומן אוטומציות', `מה המערכת עשתה לבד: קליטת הזמנות ולידים, מסמכי מס, סוכני המכירות והשירות, וטיפול בתקלות. ${attention ? `${UI.num(attention)} אירועים דורשים תשומת לב.` : ''}`),
+      h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' },
+        selectBox('aut-flow', 'תהליך', flows, state.automations.flow, (v) => { state.automations.flow = v; state.focusAfter = '#aut-flow'; render('data'); }),
+        selectBox('aut-status', 'מצב', sts, state.automations.status, (v) => { state.automations.status = v; state.focusAfter = '#aut-status'; render('data'); }))),
+      liveCount(`${UI.num(list.length)} אירועים`),
+      list.length ? table('יומן אוטומציות', ['זמן', 'תהליך', 'מצב', 'מה קרה', 'הפניה'], list.map((a) => h('tr', {},
+        td(h('time', { datetime: a.at }, UI.dateTime(a.at)), 'nowrap'),
+        td(SD.FLOWS[a.flow] || a.flow),
+        td(autChip(a.status)),
+        td(a.text),
+        td(refCell(a.ref))))) : empty('אין אירועים בסינון הזה', '')));
+  };
+
+  /* ---------- חיבור ל-n8n (WF13) ----------
+     כתובת (localStorage) וקוד צוות (sessionStorage בלבד), בדיקת חיבור, לוח בקרה חי מ-Airtable, רשימות ופעולות.
+     כל הודעת "בוצע" כאן מגיעה מתשובה אמיתית של WF13. בלי חיבור: המסך מסביר, ושאר המערכת ממשיכה במצב הדגמה */
+  const AT_ORDER = { New: 'חדשה', Paid: 'שולמה', Shipped: 'נשלחה', Delivered: 'נמסרה', Cancelled: 'בוטלה', Refunded: 'זוכתה' };
+  const AT_TASK = { Open: 'פתוחה', InProgress: 'בטיפול', Done: 'בוצעה' };
+  const AT_TYPE = { Sales: 'מכירות', Service: 'שירות', Ops: 'תפעול' };
+  const AT_DOC = { TaxInvoice: 'חשבונית מס', TaxInvoiceReceipt: 'חשבונית מס/קבלה', Receipt: 'קבלה' };
+  const AT_TABLES = { Orders: 'הזמנות', Invoices: 'מסמכים', Leads: 'לידים', Tasks: 'משימות', Customers: 'לקוחות', Products: 'מוצרים', ErrorLog: 'יומן תקלות' };
+  // מעבר סטטוס ב-Airtable ← הפעולה המקבילה בחזית, כדי להחיל את אותן הרשאות תפקיד (ACTION_ROLES)
+  const AT_ACTION = { Paid: 'paid', Shipped: 'shipped', Delivered: 'delivered', Cancelled: 'cancelled', Refunded: 'refunded' };
+
+  function n8nMsg(key) {
+    const m = state.n8n.msg[key];
+    return h('p', { class: `api-result${m ? ` api-${m.kind}` : ''}`, id: `n8n-msg-${key}`, role: 'status', tabindex: '-1' }, m ? m.text : '');
+  }
+  function setMsg(key, kind, textValue) { state.n8n.msg[key] = { kind, text: textValue }; }
+  /* טיוטת טופס נשמרת בזיכרון, כי עדכון נתונים מצייר את המסך מחדש */
+  function keepDraft(form, key) {
+    const d = state.n8n.drafts[key] || {};
+    form.querySelectorAll('input[name],select[name],textarea[name]').forEach((c) => {
+      if (c.type === 'password') return;
+      if (d[c.name] !== undefined) c.value = d[c.name];
+      c.addEventListener('input', () => { (state.n8n.drafts[key] = state.n8n.drafts[key] || {})[c.name] = c.value; });
+      c.addEventListener('change', () => { (state.n8n.drafts[key] = state.n8n.drafts[key] || {})[c.name] = c.value; });
+    });
+    return form;
+  }
+  function busyBtn(btn, on) { btn.disabled = on; if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy'); }
+  function failText(r) { return r.status === 'no_staff_key' ? 'צריך קודם לשמור קוד צוות בלשונית הזאת.' : (r.message || 'הפעולה נכשלה'); }
+  function cellValue(field, v) {
+    if (v === null || v === undefined || v === '') return '—';
+    if (Array.isArray(v)) return v.join(', ');
+    if (typeof v === 'object') return '…';
+    if (field === 'Email') return ltr(UI.maskEmail(String(v)));
+    if (field === 'Phone') return ltr(UI.maskPhone(String(v)));
+    if (/Id$|^id$/u.test(field)) return ltr(String(v), 'mono');
+    if (field === 'Status' && AT_ORDER[v]) return AT_ORDER[v];
+    if (field === 'Status' && AT_TASK[v]) return AT_TASK[v];
+    if (field === 'Type' && AT_TYPE[v]) return AT_TYPE[v];
+    if (field === 'DocType' && AT_DOC[v]) return AT_DOC[v];
+    const s = String(v);
+    return s.length > 90 ? `${s.slice(0, 89)}…` : s;
+  }
+
+  async function n8nDashboard(btnId) {
+    const r = await api.staffCall('dashboard');
+    if (r.ok) { state.n8n.dash = r; setMsg('check', 'ok', `מחובר. הנתונים נקראו מ-Airtable דרך n8n (${UI.dateTime(new Date().toISOString())}).`); } else setMsg('check', 'bad', failText(r));
+    state.focusAfter = btnId ? `#${btnId}` : null;
+    render('data');
+  }
+  async function n8nTaskDone(recordId, msgKey) {
+    const r = await api.staffCall('task.update', { recordId, status: 'Done' });
+    setMsg(msgKey, r.ok ? 'ok' : 'bad', r.ok ? 'המשימה סומנה כבוצעה ב-Airtable.' : failText(r));
+    if (r.ok) {
+      if (state.n8n.dash) { const d = await api.staffCall('dashboard'); if (d.ok) state.n8n.dash = d; }
+      if (state.n8n.list && state.n8n.list.table === 'Tasks') { const l = await api.staffCall('list', listPayload()); if (l.ok) state.n8n.list = l; }
+    }
+    // הכפתור נעלם אחרי הצלחה, ולכן הפוקוס עובר לשורת התוצאה
+    state.focusAfter = `#n8n-msg-${msgKey}`;
+    render('data');
+  }
+  function taskDoneBtn(t, prefix, msgKey) {
+    if (t.status === 'Done' || t.Status === 'Done') return '—';
+    const id = `${prefix}-${t.id}`;
+    const b = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id }, 'סימון כבוצעה');
+    b.addEventListener('click', () => { busyBtn(b, true); n8nTaskDone(t.id, msgKey); });
+    return b;
+  }
+  function listPayload() {
+    const s = state.n8n;
+    const p = { table: s.table, limit: Number(s.limit) || 50 };
+    if (s.table === 'Tasks' && s.type) p.type = s.type;
+    return p;
+  }
+
+  VIEWS.n8n = function () {
+    const S = state.n8n;
+    if (!api) {
+      main.append(h('div', { class: 'page' }, pageHead('חיבור ל-n8n'), empty('קובץ החיבור לא נטען', 'רענן את העמוד. אם זה חוזר, בדוק ש-api.js ו-api-config.js נמצאים בתיקייה app/shared/js.')));
+      return;
+    }
+    const st = api.status();
+    const r = role();
+
+    /* 1. כתובת */
+    const urlForm = h('form', { class: 'stack', novalidate: true },
+      UI.field({ id: 'n8n-url', name: 'url', label: 'כתובת הבסיס של ה-Webhooks', type: 'url', dir: 'ltr', inputmode: 'url', maxlength: 200, value: st.baseUrl || '',
+        placeholder: 'https://…app.n8n.cloud/webhook', help: 'מתוך WF13 ב-n8n: ה-Production URL בלי הסיום ai-erp-public. נשמרת בדפדפן הזה בלבד, לא בקוד.' }),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-url-save' }, 'שמירת הכתובת'),
+        st.configured ? h('button', { type: 'button', class: 'btn btn-ghost', id: 'n8n-url-clear', on: { click: () => { api.clearBaseUrl(); S.dash = null; S.list = null; S.msg = {}; state.focusAfter = '#n8n-url'; render('data'); UI.toast('החיבור נותק. המערכת במצב הדגמה'); } } }, 'ניתוק') : null));
+    urlForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const res = api.setBaseUrl(urlForm.querySelector('#n8n-url').value);
+      if (!res.ok) { UI.showErrors(urlForm, { url: res.message }, { url: 'n8n-url' }); return; }
+      S.dash = null; S.list = null; S.msg = {};
+      state.focusAfter = api.hasStaffKey() ? '#n8n-check' : '#n8n-key';
+      render('data');
+      UI.toast('הכתובת נשמרה');
+    });
+
+    /* 2. קוד צוות: אף פעם לא מוצג בחזרה, ונמחק כשסוגרים את הלשונית */
+    const keyForm = h('form', { class: 'stack', novalidate: true },
+      UI.passwordField({ id: 'n8n-key', name: 'key', label: 'קוד צוות', autocomplete: 'off', help: 'הערך שהוגדר ב-n8n ב-credential בשם "AI-ERP · קוד צוות". נשמר רק בלשונית הזאת.' }),
+      h('p', { class: 'hint' }, st.hasStaffKey ? 'יש קוד צוות שמור ללשונית הזאת.' : 'אין קוד צוות בלשונית הזאת.'),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-key-save' }, 'שמירה ללשונית הזאת'),
+        st.hasStaffKey ? h('button', { type: 'button', class: 'btn btn-ghost', id: 'n8n-key-clear', on: { click: () => { api.clearStaffKey(); S.dash = null; S.list = null; state.focusAfter = '#n8n-key'; render('data'); UI.toast('קוד הצוות נמחק מהלשונית'); } } }, 'מחיקת הקוד') : null));
+    keyForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = keyForm.querySelector('#n8n-key');
+      const res = api.setStaffKey(input.value);
+      input.value = '';
+      if (!res.ok) { UI.showErrors(keyForm, { key: res.message }, { key: 'n8n-key' }); return; }
+      state.focusAfter = st.configured ? '#n8n-check' : '#n8n-url';
+      render('data');
+      UI.toast('קוד הצוות נשמר ללשונית הזאת');
+    });
+
+    /* 3. בדיקה ולוח בקרה חי */
+    const ready = st.configured && st.hasStaffKey;
+    const checkBtn = h('button', { type: 'button', class: 'btn btn-primary', id: 'n8n-check', disabled: !ready }, UI.icon('bolt'), S.dash ? 'רענון לוח הבקרה' : 'בדיקת חיבור וטעינת לוח הבקרה');
+    checkBtn.addEventListener('click', () => { busyBtn(checkBtn, true); setMsg('check', 'idle', 'בודקים מול n8n…'); n8nDashboard('n8n-check'); });
+    let dashBody = null;
+    if (S.dash) {
+      const d = S.dash;
+      const kpi = (label, value, context, kind) => h('li', { class: `kpi${kind ? ` kpi-${kind}` : ''}` }, h('p', { class: 'kpi-label' }, label), h('p', { class: 'kpi-value num' }, value), context ? h('p', { class: 'kpi-context' }, context) : null);
+      const counts = (obj, labels) => h('ul', { class: 'api-counts', role: 'list' }, Object.keys(obj || {}).length
+        ? Object.keys(obj).map((k) => h('li', {}, h('span', {}, labels && labels[k] ? labels[k] : k), h('strong', { class: 'num' }, UI.num(obj[k]))))
+        : h('li', {}, 'אין נתונים'));
+      const items = (d.tasksToday && d.tasksToday.items) || [];
+      dashBody = h('div', { class: 'stack' },
+        h('ul', { class: 'kpis kpis-4', 'aria-label': 'מדדים מ-Airtable' },
+          kpi('הכנסות החודש', UI.money(d.revenueMonth ? d.revenueMonth.total : 0), d.revenueMonth ? `${UI.num(d.revenueMonth.documents)} מסמכים שהופקו` : ''),
+          kpi('מסמכים שלא שולמו', UI.num(d.invoices ? d.invoices.unpaid.count : 0), d.invoices ? UI.money(d.invoices.unpaid.total) : '', d.invoices && d.invoices.unpaid.count ? 'warn' : null),
+          kpi('פניות שירות פתוחות', UI.num(d.serviceOpen || 0), 'משימות מסוג שירות', d.serviceOpen ? 'warn' : null),
+          kpi('משימות להיום', UI.num(d.tasksToday ? d.tasksToday.count : 0), 'פתוחות, עד היום')),
+        h('div', { class: 'api-split' },
+          h('div', {}, h('h3', {}, 'הזמנות לפי מצב'), counts(d.ordersByStatus, AT_ORDER)),
+          h('div', {}, h('h3', {}, 'לידים לפי מצב'), counts(d.leadsByStatus, LC && LC.STATUS_LABELS_HE)),
+          h('div', {}, h('h3', {}, 'מסמכים'), counts({ 'בבדיקת WF1': d.invoices ? d.invoices.inProgress : 0, 'נדחו': d.invoices ? d.invoices.rejected : 0 }))),
+        items.length ? table('משימות להיום מ-Airtable', ['משימה', 'סוג', 'תאריך יעד', 'עדיפות', 'מצב', { label: 'פעולה', sr: true }], items.map((t) => h('tr', {},
+          td(t.title), td(AT_TYPE[t.type] || t.type), td(ltr(t.due || '—')), td(t.priority || '—'), td(AT_TASK[t.status] || t.status || '—'), td(taskDoneBtn(t, 'n8n-dt', 'task'))))) : h('p', { class: 'hint' }, 'אין משימות פתוחות להיום.'),
+        n8nMsg('task'));
+    }
+
+    /* 4. רשימות */
+    const tableSel = selectBox('n8n-table', 'טבלה', Object.keys(AT_TABLES).map((k) => ({ value: k, label: AT_TABLES[k] })), S.table, (v) => { S.table = v; if (v !== 'Tasks') S.type = ''; state.focusAfter = '#n8n-table'; render('data'); });
+    const typeSel = S.table === 'Tasks' ? selectBox('n8n-type', 'סוג משימה', [{ value: '', label: 'כל הסוגים' }].concat(Object.keys(AT_TYPE).map((k) => ({ value: k, label: AT_TYPE[k] }))), S.type, (v) => { S.type = v; }) : null;
+    const limitSel = selectBox('n8n-limit', 'כמה שורות', ['25', '50', '100'].map((v) => ({ value: v, label: v })), S.limit, (v) => { S.limit = v; });
+    const loadBtn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'n8n-load', disabled: !ready }, 'טעינה מ-Airtable');
+    loadBtn.addEventListener('click', async () => {
+      busyBtn(loadBtn, true);
+      const res = await api.staffCall('list', listPayload());
+      if (res.ok) { S.list = res; setMsg('list', 'ok', `נטענו ${UI.num(res.count)} מתוך ${UI.num(res.total)} רשומות.`); } else { S.list = null; setMsg('list', 'bad', failText(res)); }
+      state.focusAfter = '#n8n-load';
+      render('data');
+    });
+    let listBody = null;
+    if (S.list && Array.isArray(S.list.rows)) {
+      const L = S.list;
+      const fields = (L.fields || []).filter((f) => f !== 'Notes' && f !== 'Lines');
+      const isTasks = L.table === 'Tasks';
+      listBody = L.rows.length
+        ? table(`${AT_TABLES[L.table] || L.table} מ-Airtable`, fields.concat(isTasks ? [{ label: 'פעולה', sr: true }] : []), L.rows.map((row) => h('tr', {},
+          fields.map((f) => td(cellValue(f, row[f]))), isTasks ? td(taskDoneBtn(row, 'n8n-lt', 'ltask')) : null)))
+        : empty('אין רשומות', 'הטבלה ריקה, או שאין רשומות בסינון הזה.');
+    }
+
+    /* 5. פעולות: סטטוס הזמנה וטיוטת מסמך */
+    const statusOptions = Object.keys(AT_ACTION).filter((s) => (ACTION_ROLES[AT_ACTION[s]] || []).includes(r)).map((s) => ({ value: s, label: AT_ORDER[s] }));
+    const statusForm = keepDraft(h('form', { class: 'stack', novalidate: true },
+      h('div', { class: 'form-grid' },
+        UI.field({ id: 'n8n-ord', name: 'orderId', label: 'מספר הזמנה ב-Airtable', dir: 'ltr', maxlength: 12, placeholder: 'ORD-0000' }),
+        UI.field({ id: 'n8n-ord-status', name: 'status', label: 'מצב חדש', type: 'select', options: [{ value: '', label: 'בחירה…' }].concat(statusOptions) })),
+      h('p', { class: 'hint' }, 'WF13 מאפשר רק מעבר מותר (למשל חדשה ← שולמה ← נשלחה). אישור תשלום ידני יוצר גם טיוטת מסמך.'),
+      h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-ord-go', disabled: !ready || !statusOptions.length }, 'עדכון המצב ב-Airtable'),
+      n8nMsg('status')), 'status');
+    statusForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(statusForm);
+      const orderId = String(fd.get('orderId') || '').trim().toUpperCase();
+      const status = String(fd.get('status') || '');
+      const errs = {};
+      if (!/^ORD-\d{4,6}$/u.test(orderId)) errs.orderId = 'מספר בצורה ORD-0000';
+      if (!status) errs.status = 'נא לבחור מצב';
+      if (UI.showErrors(statusForm, errs, { orderId: 'n8n-ord', status: 'n8n-ord-status' })) return;
+      const btn = statusForm.querySelector('#n8n-ord-go');
+      busyBtn(btn, true);
+      const res = await api.staffCall('order.status', { orderId, status });
+      if (res.ok) setMsg('status', 'ok', `ההזמנה ${res.orderId} עודכנה ב-Airtable: ${AT_ORDER[res.from] || res.from || '—'} ← ${AT_ORDER[res.to] || res.to}.${res.invoice === 'draft' ? ' נוצרה טיוטת מסמך, ו-WF1 יבדוק אותה.' : ''}`);
+      else setMsg('status', 'bad', failText(res));
+      state.focusAfter = '#n8n-ord-go';
+      render('data');
+    });
+
+    const canDraft = r === 'manager' || r === 'sales';
+    let draftForm = null;
+    if (canDraft) {
+      draftForm = keepDraft(h('form', { class: 'stack', novalidate: true },
+        h('div', { class: 'form-grid' },
+          UI.field({ id: 'n8n-doc', name: 'docType', label: 'סוג מסמך', type: 'select', options: [{ value: '', label: 'בחירה…' }].concat(Object.keys(AT_DOC).map((k) => ({ value: k, label: AT_DOC[k] }))) }),
+          UI.field({ id: 'n8n-doc-cust', name: 'customerId', label: 'מספר לקוח', dir: 'ltr', maxlength: 10, placeholder: 'CUST-0000' }),
+          UI.field({ id: 'n8n-doc-ord', name: 'orderId', label: 'מספר הזמנה', dir: 'ltr', maxlength: 12, placeholder: 'ORD-0000', optional: true }),
+          UI.field({ id: 'n8n-doc-total', name: 'total', label: 'סכום כולל מע"מ (₪)', type: 'number', inputmode: 'decimal', dir: 'ltr', maxlength: 12 }),
+          UI.field({ id: 'n8n-doc-paid', name: 'paymentStatus', label: 'בחשבונית מס: שולם?', type: 'select', options: [{ value: 'Unpaid', label: 'עוד לא שולם' }, { value: 'Paid', label: 'שולם' }] }),
+          UI.field({ id: 'n8n-doc-desc', name: 'description', label: 'תיאור', type: 'textarea', rows: 2, maxlength: 500, wide: true })),
+        h('p', { class: 'hint' }, 'הטיוטה נכנסת ל-Invoices במצב Draft. WF1 בודק אותה ומפיק מספר. להזמנה שבוטלה או זוכתה לא נוצר מסמך.'),
+        h('button', { type: 'submit', class: 'btn btn-primary', id: 'n8n-doc-go', disabled: !ready }, 'יצירת טיוטה'),
+        n8nMsg('draft')), 'draft');
+      draftForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(draftForm);
+        const p = {
+          docType: String(fd.get('docType') || ''), customerId: String(fd.get('customerId') || '').trim().toUpperCase(), orderId: String(fd.get('orderId') || '').trim().toUpperCase(),
+          total: Number(fd.get('total')), paymentStatus: String(fd.get('paymentStatus') || 'Unpaid'), description: String(fd.get('description') || '').trim(),
+        };
+        const errs = {};
+        if (!p.docType) errs.docType = 'נא לבחור סוג מסמך';
+        if (!/^CUST-\d{4}$/u.test(p.customerId)) errs.customerId = 'מספר בצורה CUST-0000';
+        if (p.orderId && !/^ORD-\d{4,6}$/u.test(p.orderId)) errs.orderId = 'מספר בצורה ORD-0000, או ריק';
+        if (!(p.total > 0)) errs.total = 'סכום חיובי';
+        if (p.description.length < 2) errs.description = 'תיאור קצר (2–500 תווים)';
+        if (UI.showErrors(draftForm, errs, { docType: 'n8n-doc', customerId: 'n8n-doc-cust', orderId: 'n8n-doc-ord', total: 'n8n-doc-total', description: 'n8n-doc-desc' })) return;
+        const btn = draftForm.querySelector('#n8n-doc-go');
+        busyBtn(btn, true);
+        const res = await api.staffCall('invoice.draft', p);
+        if (res.ok) { setMsg('draft', 'ok', res.message || 'הטיוטה נשמרה.'); state.n8n.drafts.draft = {}; } else setMsg('draft', 'bad', failText(res));
+        state.focusAfter = '#n8n-doc-go';
+        render('data');
+      });
+    }
+
+    const connLine = st.configured && st.reached
+      ? h('p', { class: 'notice api-ok' }, 'מחובר ל-n8n. המספרים במסך הזה נקראים מ-Airtable. שאר המסכים במערכת עדיין מציגים את נתוני ההדגמה של הדפדפן.')
+      : h('p', { class: 'notice notice-warn' }, st.configured
+        ? 'יש כתובת, אבל עוד לא התקבלה תשובה מהשרת. צריך קוד צוות ובדיקת חיבור. עד אז: לא מחובר · מצב הדגמה.'
+        : 'לא מחובר · מצב הדגמה. המערכת עובדת על נתוני הדגמה בדפדפן. כדי לחבר, צריך כתובת של WF13 וקוד צוות.');
+
+    main.append(h('div', { class: 'page' },
+      pageHead('חיבור ל-n8n', 'WF13 הוא ה-API של האפליקציה: לוח בקרה ורשימות מ-Airtable, עדכון מצב הזמנה, טיוטת מסמך ועדכון משימה.'),
+      connLine,
+      h('div', { class: 'settings-grid' },
+        panel('כתובת השרת', urlForm),
+        panel('קוד צוות', keyForm),
+        panel('בדיקת חיבור ולוח בקרה חי', h('div', { class: 'stack' }, h('div', { class: 'btn-row' }, checkBtn), n8nMsg('check'), dashBody), { cls: 'panel-wide' }),
+        panel('רשימות מ-Airtable', h('div', { class: 'stack' },
+          h('div', { class: 'toolbar-row' }, tableSel, typeSel, limitSel, loadBtn),
+          h('p', { class: 'hint' }, 'מיילים וטלפונים מוצגים חלקית. בטבלת המשימות, סוג ריק נחשב מכירות.'),
+          n8nMsg('list'), listBody, S.list && S.list.table === 'Tasks' ? n8nMsg('ltask') : null), { cls: 'panel-wide' }),
+        panel('עדכון מצב הזמנה', statusForm),
+        draftForm ? panel('טיוטת מסמך ידנית', draftForm) : null)));
+  };
+
+  /* ---------- הגדרות ---------- */
+  VIEWS.settings = function () {
+    const warning = db.warning();
+    const storageLine = warning === 'memory' || warning === 'storage'
+      ? h('p', { class: 'notice notice-warn' }, 'הדפדפן לא מאפשר שמירה קבועה. השינויים יישמרו רק עד סגירת הלשונית.')
+      : h('p', {}, 'הנתונים נשמרים בדפדפן הזה. החנות ומערכת הניהול קוראות מאותו מקור, ולכן הזמנה חדשה מופיעה כאן מיד.');
+    const resetBtn = h('button', {
+      type: 'button', class: 'btn btn-danger-ghost', id: 'reset-btn',
+      on: {
+        click: async () => {
+          const ok = await confirmDialog('איפוס נתוני המערכת', 'כל ההזמנות, הפניות, המשימות והלידים יחזרו למצב ההתחלתי. הזמנות שנוצרו בחנות יימחקו מהדפדפן הזה. אי אפשר לבטל את הפעולה.', 'איפוס הנתונים', true);
+          if (!ok) return;
+          db.reset();
+          await leadsStore.reset();
+          await loadLeads();
+          state.revealed.clear();
+          state.focusAfter = '#reset-btn';
+          render('data');
+          UI.toast('נתוני המערכת אופסו');
+        },
+      },
+    }, UI.icon('reset'), 'איפוס נתוני המערכת');
+    main.append(h('div', { class: 'page' },
+      pageHead('הגדרות'),
+      h('div', { class: 'settings-grid' },
+        panel('חיבור ונתונים', h('div', { class: 'stack' }, storageLine, h('p', { class: 'hint' }, `מצב התחלתי נוצר ב-${UI.dateTime(db.snapshot().seededAt)}.`))),
+        panel('תצוגה ונגישות', h('div', { class: 'stack' }, h('p', {}, 'תצוגה כהה או בהירה, גודל טקסט, ניגודיות גבוהה ועצירת אנימציות: בכפתור הנגישות בפינת המסך. ההעדפות נשמרות בדפדפן הזה.'))),
+        panel('איפוס', h('div', { class: 'stack' }, h('p', {}, 'מחזיר את כל נתוני החנות והמערכת למצב ההתחלתי.'), resetBtn), { cls: 'panel-danger' }),
+        panel('יציאה', h('div', { class: 'stack' }, h('p', {}, `מחובר/ת בתפקיד ${roleName(role())}, בשם המשתמש `, h('bdi', { dir: 'ltr' }, db.session.staffUser() || ''), '.'), h('button', { type: 'button', class: 'btn btn-ghost', on: { click: signOut } }, UI.icon('logout'), 'יציאה מהמערכת'))))));
+  };
+
+  /* ---------- יציאה, תפריט נייד ---------- */
+  function signOut() {
+    db.session.staffSignOut();
+    state.revealed.clear();
+    history.replaceState(null, '', location.pathname);
+    state.path = [];
+    render('signout');
+    UI.toast('יצאת מהמערכת');
+  }
+  document.getElementById('signout').addEventListener('click', signOut);
+
+  const side = document.getElementById('side');
+  const toggle = document.getElementById('side-toggle');
+  function setMenu(open) {
+    side.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'סגירת התפריט' : 'פתיחת התפריט');
+  }
+  toggle.addEventListener('click', () => setMenu(!side.classList.contains('open')));
+  side.addEventListener('keydown', (e) => { if (e.key === 'Escape' && side.classList.contains('open')) { setMenu(false); toggle.focus(); } });
+  document.getElementById('nav-list').addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
+
+  document.querySelectorAll('[data-credit]').forEach((n) => { n.textContent = UI.CREDIT; });
+
+  /* ---------- הפעלה ---------- */
+  window.addEventListener('hashchange', () => { parseHash(); render('route'); });
+  db.onChange(() => queueRender());
+  window.addEventListener('storage', async (e) => {
+    if (e.key === LEADS_KEY) { await loadLeads(); queueRender(); }
+  });
+
+  parseHash();
+  loadLeads().finally(() => render('initial'));
+})();

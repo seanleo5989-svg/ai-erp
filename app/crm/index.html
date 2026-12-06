@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="he" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.app.n8n.cloud; base-uri 'none'; form-action 'self'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F6F4EF">
+<title>מערכת ניהול · Shon Electronics</title>
+<link rel="icon" href="../assets/logo-mark.svg" type="image/svg+xml">
+<link rel="preload" href="../assets/fonts/heebo-hebrew.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../shared/css/tokens.css">
+<link rel="stylesheet" href="../shared/css/base.css">
+<link rel="stylesheet" href="../shared/css/ui.css">
+<link rel="stylesheet" href="crm.css">
+<script src="../shared/js/a11y.js"></script>
+<script src="../shared/js/store-data.js" defer></script>
+<script src="../shared/js/auth-core.js" defer></script>
+<script src="../shared/js/store-db.js" defer></script>
+<script src="../shared/js/ui.js" defer></script>
+<script src="../shared/js/product-icons.js" defer></script>
+<script src="../shared/js/leads-core.js" defer></script>
+<script src="../shared/js/leads-store.js" defer></script>
+<script src="../shared/js/pay-core.js" defer></script>
+<script src="../shared/js/pay-provider-sim.js" defer></script>
+<script src="../shared/js/pay-adapter.js" defer></script>
+<script src="../shared/js/api-config.js" defer></script>
+<script src="../shared/js/api.js" defer></script>
+<script src="../shared/js/motion.js" defer></script>
+<script src="crm.js" defer></script>
+</head>
+<body class="admin">
+<a class="skip" href="#main">דלג לתוכן הראשי</a>
+<div class="backdrop" aria-hidden="true"><i></i><b></b></div>
+
+<svg width="0" height="0" class="sr-only" aria-hidden="true" focusable="false">
+  <symbol id="i-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="i-orders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v15.5l-3-2-2.5 2-2-2-2 2-2.5-2-3 2V5A1.5 1.5 0 0 1 6 3.5Z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14a6.5 6.5 0 0 1 3.5 6"/></symbol>
+  <symbol id="i-leads" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5h17l-6.5 8v5.5l-4 2V13Z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13.5 6 5h12l2.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19Z"/><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5l1.5 1.5L8.5 5M4 12.5 5.5 14l3-3M4 18.5 5.5 20l3-3"/><path d="M11.5 7h9M11.5 13h9M11.5 19h9"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5Z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9M7.8 5.3l8.5 4.5"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6Z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8 6 12l4 4M6 12h9"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5V20h16V9.5"/><path d="M3 9.5 5 4h14l2 5.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z"/><path d="M10 20v-5h4v5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17.5 5-5 4 4 2.5-2.5 4.5 4.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-access" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="6.8" r="1.3" fill="currentColor"/><path d="M6.5 9.3 12 10.5l5.5-1.2M12 10.5v3.6M12 14.1l-2.6 4.6M12 14.1l2.6 4.6"/></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/><path d="M4 21h16"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+
+<!-- כניסת צוות -->
+<main class="signin" id="signin" aria-labelledby="signin-title" hidden>
+  <div class="signin-card glass glass-strong">
+    <a class="brand" href="../store/">
+      <img class="brand-mark" src="../assets/logo-mark.svg" alt="" width="36" height="36">
+      <span class="brand-word" dir="ltr"><span class="brand-name">SHON</span> <span class="brand-sub">ELECTRONICS</span></span>
+      <span class="sr-only">, לחנות</span>
+    </a>
+    <h1 id="signin-title" tabindex="-1">כניסת צוות</h1>
+    <p class="signin-lede">נכנסים עם שם המשתמש והסיסמה של העובד. כל תפקיד נפתח במסך שרלוונטי לו: מה פתוח, מה ממתין, ומה נסגר.</p>
+    <div id="signin-host"></div>
+    <p class="signin-foot"><a href="../store/">חזרה לחנות</a></p>
+    <p class="credit signin-credit"><span class="ltr">© 2026 Shon Electronics</span> · <span data-credit></span></p>
+  </div>
+</main>
+
+<!-- המערכת -->
+<div class="shell" id="shell" hidden>
+  <aside class="side glass glass-strong" id="side" aria-label="ניווט במערכת">
+    <div class="side-top">
+      <a class="brand" href="#/dashboard">
+        <img class="brand-mark" src="../assets/logo-mark.svg" alt="" width="36" height="36">
+        <span class="brand-word" dir="ltr"><span class="brand-name">SHON</span> <span class="brand-sub">BACK OFFICE</span></span>
+        <span class="sr-only">, ללוח הבקרה</span>
+      </a>
+      <button class="icon-btn side-toggle" id="side-toggle" type="button" aria-expanded="false" aria-controls="side-body" aria-label="פתיחת התפריט">
+        <svg aria-hidden="true"><use href="#i-menu"/></svg>
+      </button>
+    </div>
+    <div class="side-body" id="side-body">
+      <nav class="side-nav" aria-label="תפריט ראשי">
+        <ul id="nav-list"></ul>
+      </nav>
+      <div class="side-foot">
+        <p class="who"><span class="who-label">מחובר/ת בתפקיד</span> <strong id="who-role"></strong></p>
+        <p class="api-conn" id="api-conn"></p>
+        <div class="side-actions">
+          <button class="side-btn theme-btn" type="button" data-theme-toggle>
+            <svg class="i-to-light" aria-hidden="true"><use href="#i-sun"/></svg>
+            <svg class="i-to-dark" aria-hidden="true"><use href="#i-moon"/></svg>
+            <span>תצוגה</span>
+          </button>
+          <a class="side-btn" href="../store/"><svg aria-hidden="true"><use href="#i-store"/></svg><span>לחנות</span></a>
+          <button class="side-btn" id="signout" type="button"><svg aria-hidden="true"><use href="#i-logout"/></svg><span>יציאה</span></button>
+        </div>
+        <p class="credit side-credit"><span class="ltr">© 2026 Shon Electronics</span><br><span data-credit></span></p>
+      </div>
+    </div>
+  </aside>
+  <main class="main" id="main" tabindex="-1"></main>
+</div>
+
+<noscript><p class="noscript">מערכת הניהול צריכה JavaScript כדי לפעול.</p></noscript>
+
+<button class="a11y-fab" id="a11y-fab" type="button" aria-expanded="false" aria-controls="a11y-panel" aria-label="הגדרות נגישות">
+  <svg aria-hidden="true"><use href="#i-access"/></svg>
+</button>
+<div class="a11y-panel glass glass-strong" id="a11y-panel" role="dialog" aria-modal="false" aria-labelledby="a11y-title" hidden>
+  <div class="a11y-head">
+    <h2 id="a11y-title">הגדרות נגישות</h2>
+    <button class="icon-btn" type="button" data-act="close" aria-label="סגירת הגדרות הנגישות"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="a11y-group" role="group" aria-labelledby="g-text">
+    <span class="label" id="g-text">גודל טקסט</span>
+    <div class="seg">
+      <button type="button" data-act="text-dec" aria-label="הקטנת טקסט">א−</button>
+      <output data-out="text" aria-live="off">100%</output>
+      <button type="button" data-act="text-inc" aria-label="הגדלת טקסט">א+</button>
+    </div>
+  </div>
+  <div class="a11y-group" role="group" aria-labelledby="g-theme">
+    <span class="label" id="g-theme">תצוגה</span>
+    <div class="seg">
+      <button type="button" data-theme-set="dark" aria-pressed="false"><svg aria-hidden="true" width="18" height="18"><use href="#i-moon"/></svg>כהה</button>
+      <button type="button" data-theme-set="light" aria-pressed="true"><svg aria-hidden="true" width="18" height="18"><use href="#i-sun"/></svg>בהירה</button>
+    </div>
+  </div>
+  <div class="a11y-group" role="group" aria-labelledby="g-more">
+    <span class="label" id="g-more">התאמות</span>
+    <div class="toggles">
+      <button class="toggle" type="button" data-pref="contrast" data-label="ניגודיות גבוהה" aria-pressed="false"><svg aria-hidden="true"><use href="#i-contrast"/></svg>ניגודיות גבוהה</button>
+      <button class="toggle" type="button" data-pref="motion" data-label="עצירת אנימציות" aria-pressed="false"><svg aria-hidden="true"><use href="#i-pause"/></svg>עצירת אנימציות</button>
+      <button class="toggle" type="button" data-pref="links" data-label="הדגשת קישורים" aria-pressed="false"><svg aria-hidden="true"><use href="#i-link"/></svg>הדגשת קישורים</button>
+      <button class="toggle" type="button" data-pref="readable" data-label="גופן קריא" aria-pressed="false"><svg aria-hidden="true"><use href="#i-type"/></svg>גופן קריא</button>
+    </div>
+  </div>
+  <div class="a11y-foot">
+    <span>נשמר רק בדפדפן הזה</span>
+    <button class="btn btn-ghost" type="button" data-act="reset"><svg aria-hidden="true"><use href="#i-reset"/></svg>איפוס</button>
+  </div>
+</div>
+<p class="sr-only" id="a11y-live" role="status" aria-live="polite"></p>
+<p class="sr-only" id="route-live" role="status" aria-live="polite"></p>
+</body>
+</html>

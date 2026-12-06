@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<!--
+  תבנית מסמך מס · AI-ERP
+  המקומות לשתילה כתובים כביטויי n8n, בצורה ‎{{ $json.שם_שדה }}‎.
+  את השדות מכין הצומת "נתוני המסמך" ב-WF8. הרשימה המלאה ב-templates/README.md.
+  אין כאן פונטים, תמונות או סקריפטים חיצוניים: הקובץ עומד בפני עצמו.
+-->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>{{ $json.docTitle }} {{ $json.docNumber }}</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Noto Sans Hebrew", "Arial", "Liberation Sans", "DejaVu Sans", sans-serif;
+    color: #1f2937;
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page { width: 210mm; min-height: 297mm; padding: 16mm 16mm 14mm; position: relative; }
+  .num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+
+  /* כותרת */
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12mm; }
+  .brand-name { font-size: 26px; font-weight: 800; color: #1e1b4b; letter-spacing: .5px; margin: 0; }
+  .brand-name span { color: #0891b2; }
+  .brand-meta { color: #4b5563; font-size: 12px; margin-top: 4px; }
+  .doc-box { text-align: left; min-width: 64mm; }
+  .doc-title { font-size: 22px; font-weight: 800; color: #1e1b4b; margin: 0; text-align: right; }
+  .doc-number { font-size: 15px; font-weight: 700; color: #0891b2; text-align: right; }
+  .copy-label { display: inline-block; margin-top: 4px; padding: 1px 10px; border: 1.5px solid #1e1b4b; border-radius: 999px; font-size: 11px; font-weight: 700; color: #1e1b4b; }
+  .bar { height: 4px; background: linear-gradient(90deg, #0891b2, #1e1b4b); border-radius: 2px; margin: 8mm 0 6mm; }
+
+  /* פרטים */
+  .cols { display: flex; gap: 8mm; }
+  .card { flex: 1; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 12px; color: #6b7280; font-weight: 700; }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+  .row .k { color: #6b7280; }
+  .row .v { font-weight: 600; text-align: left; }
+
+  /* שורות */
+  table.lines { width: 100%; border-collapse: collapse; margin-top: 7mm; }
+  table.lines th { background: #1e1b4b; color: #fff; font-weight: 700; font-size: 12px; padding: 8px 10px; text-align: right; }
+  table.lines th.amt, table.lines td.amt { text-align: left; width: 34mm; }
+  table.lines td { padding: 10px; border-bottom: 1px solid #e5e7eb; vertical-align: top; white-space: pre-line; }
+
+  /* סכומים */
+  .totals { width: 82mm; margin-top: 5mm; margin-inline-start: auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  .totals .row { padding: 7px 12px; }
+  .totals .row + .row { border-top: 1px solid #f1f5f9; }
+  .totals .grand { background: #ecfeff; font-size: 15px; font-weight: 800; color: #1e1b4b; }
+  .totals .vat-row { display: {{ $json.vatDisplay }}; }
+
+  .status { margin-top: 6mm; font-size: 12px; color: #374151; }
+  .status b { color: #1e1b4b; }
+
+  /* תחתית */
+  .foot { position: absolute; bottom: 12mm; right: 16mm; left: 16mm; border-top: 1px solid #e5e7eb; padding-top: 4mm; font-size: 10.5px; color: #6b7280; display: flex; justify-content: space-between; gap: 8mm; }
+  .demo { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-28deg); font-size: 64px; font-weight: 900; color: rgba(30, 27, 75, .05); white-space: nowrap; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="demo" aria-hidden="true">מסמך הדגמה</div>
+
+  <div class="top">
+    <div>
+      <p class="brand-name"><bdi>{{ $json.brandName }}</bdi></p>
+      <div class="brand-meta">{{ $json.brandTagline }}</div>
+      <div class="brand-meta">עוסק מורשה <span class="num">{{ $json.brandBusinessNumber }}</span> (מספר לדוגמה) · {{ $json.brandAddress }}</div>
+      <div class="brand-meta"><span class="num">{{ $json.brandEmail }}</span> · <span class="num">{{ $json.brandPhone }}</span></div>
+    </div>
+    <div class="doc-box">
+      <p class="doc-title">{{ $json.docTitle }}</p>
+      <div class="doc-number">מס׳ <span class="num">{{ $json.docNumber }}</span></div>
+      <span class="copy-label">{{ $json.copyLabel }}</span>
+    </div>
+  </div>
+
+  <div class="bar"></div>
+
+  <div class="cols">
+    <div class="card">
+      <h3>לכבוד</h3>
+      <div class="row"><span class="k">שם</span><span class="v">{{ $json.customerName }}</span></div>
+      <div class="row"><span class="k">חברה</span><span class="v">{{ $json.customerCompany }}</span></div>
+      <div class="row"><span class="k">ע.מ / ח.פ</span><span class="v num">{{ $json.customerBusinessNumber }}</span></div>
+      <div class="row"><span class="k">עיר</span><span class="v">{{ $json.customerCity }}</span></div>
+      <div class="row"><span class="k">דוא״ל</span><span class="v num">{{ $json.customerEmail }}</span></div>
+    </div>
+    <div class="card">
+      <h3>פרטי המסמך</h3>
+      <div class="row"><span class="k">תאריך הפקה</span><span class="v num">{{ $json.issueDate }}</span></div>
+      <div class="row"><span class="k">מספר לקוח</span><span class="v num">{{ $json.customerId }}</span></div>
+      <div class="row"><span class="k">מספר הזמנה</span><span class="v num">{{ $json.orderId }}</span></div>
+      <div class="row"><span class="k">מזהה פנימי</span><span class="v num">{{ $json.invoiceId }}</span></div>
+    </div>
+  </div>
+
+  <table class="lines">
+    <thead>
+      <tr><th>תיאור</th><th class="amt">סכום</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>{{ $json.description }}</td><td class="amt"><span class="num">₪ {{ $json.lineAmount }}</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <div class="row vat-row"><span class="k">סכום לפני מע״מ</span><span class="v num">₪ {{ $json.amount }}</span></div>
+    <div class="row vat-row"><span class="k">מע״מ <span class="num">{{ $json.vatRate }}</span></span><span class="v num">₪ {{ $json.vatAmount }}</span></div>
+    <div class="row grand"><span>{{ $json.totalLabel }}</span><span class="num">₪ {{ $json.total }}</span></div>
+  </div>
+
+  <div class="status">מצב תשלום: <b>{{ $json.paymentLabel }}</b></div>
+
+  <div class="foot">
+    <span>הופק אוטומטית במערכת AI-ERP · מסמך הדגמה לפרויקט לימודי, אינו מסמך מס</span>
+    <span class="num">{{ $json.invoiceId }} · {{ $json.docNumber }}</span>
+  </div>
+</div>
+</body>
+</html>

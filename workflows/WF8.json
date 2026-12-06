@@ -1,0 +1,2090 @@
+{
+  "name": "AI-ERP · WF8 הפקת מסמך מס (מספר רץ, יצירת הקובץ ושמירה בדרייב)",
+  "description": "תור הפקה: מסמך אחד בכל הרצה, נעילה, מספר רץ לפי סוג, בדיקות, PDF ב-PDF.co, Drive לפי שנה/חודש, עדכון Airtable, והמשך לתור.",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "4df3a440-6ccc-4ff8-8d7d-40059cdda3f4",
+      "name": "הופעל מ-WF1",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        -192
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "filterByFormula": "{Status}='Processing'",
+        "returnAll": false,
+        "limit": 1,
+        "options": {
+          "fields": [
+            "InvoiceId",
+            "Status"
+          ]
+        }
+      },
+      "id": "f74d1915-85a0-4722-b2f9-8a3d2d16d7cb",
+      "name": "בדיקת נעילה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        0
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "fd68bb9c-f691-4de3-8cf8-f9c31f4bd9b9",
+      "name": "הרצה ידנית",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "cbfa28ab-d42b-4aba-b422-cc2c7f14cafe",
+      "name": "סריקה יומית 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id ?? \"\" }}",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7edd8e22-fa29-4a7f-a921-daee04fc096d",
+      "name": "התור פנוי?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "filterByFormula": "{Status}='Queued'",
+        "returnAll": false,
+        "limit": 1,
+        "options": {},
+        "sort": {
+          "property": [
+            {
+              "field": "Created"
+            }
+          ]
+        }
+      },
+      "id": "001c2a3e-30db-4192-bdbe-b02ba68af665",
+      "name": "המסמך הבא בתור",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        688,
+        0
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.id }}",
+            "Status": "Processing",
+            "ErrorReason": ""
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ErrorReason",
+              "displayName": "ErrorReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "5a9f59c4-a0ff-46ef-b895-9a4a8bc6477c",
+      "name": "נעילה: בהפקה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "filterByFormula": "=AND({Status}='Issued', {DocType}='{{ $('המסמך הבא בתור').item.json.fields?.DocType }}')",
+        "returnAll": false,
+        "limit": 1,
+        "options": {
+          "fields": [
+            "InvoiceNumber",
+            "IssueDate",
+            "DocType"
+          ]
+        },
+        "sort": {
+          "property": [
+            {
+              "field": "InvoiceNumber",
+              "direction": "desc"
+            }
+          ]
+        }
+      },
+      "id": "61418eb4-9856-468a-bfc5-5e57afa55ae4",
+      "name": "המסמך האחרון מאותו סוג",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Customers"
+        },
+        "filterByFormula": "={CustomerId}='{{ $('המסמך הבא בתור').item.json.fields?.CustomerId }}'",
+        "returnAll": false,
+        "limit": 1,
+        "options": {}
+      },
+      "id": "9051b31c-d0f8-4bb5-8315-49183732632b",
+      "name": "חיפוש הלקוח",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "filterByFormula": "=AND({DocType}='{{ $('המסמך הבא בתור').item.json.fields?.DocType }}', {InvoiceNumber}={{ (Number($('המסמך האחרון מאותו סוג').item.json.fields?.InvoiceNumber) || 1000) + 1 }})",
+        "returnAll": false,
+        "limit": 1,
+        "options": {
+          "fields": [
+            "InvoiceId",
+            "InvoiceNumber"
+          ]
+        }
+      },
+      "id": "fb0f6e18-14b6-4225-8e1c-2c4fcadceb83",
+      "name": "בדיקת כפילות מספר",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p01",
+              "name": "recordId",
+              "value": "={{ $('המסמך הבא בתור').item.json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "p02",
+              "name": "invoiceId",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.InvoiceId }}",
+              "type": "string"
+            },
+            {
+              "id": "p03",
+              "name": "docType",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.DocType }}",
+              "type": "string"
+            },
+            {
+              "id": "p04",
+              "name": "nextNumber",
+              "value": "={{ (Number($('המסמך האחרון מאותו סוג').item.json.fields?.InvoiceNumber) || 1000) + 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "p05",
+              "name": "issueDateISO",
+              "value": "={{ $now.setZone('Asia/Jerusalem').toISODate() }}",
+              "type": "string"
+            },
+            {
+              "id": "p06",
+              "name": "year",
+              "value": "={{ $now.setZone('Asia/Jerusalem').toFormat('yyyy') }}",
+              "type": "string"
+            },
+            {
+              "id": "p07",
+              "name": "month",
+              "value": "={{ $now.setZone('Asia/Jerusalem').toFormat('MM') }}",
+              "type": "string"
+            },
+            {
+              "id": "p08",
+              "name": "docTitle",
+              "value": "={{ ({ TaxInvoice: 'חשבונית מס', TaxInvoiceReceipt: 'חשבונית מס / קבלה', Receipt: 'קבלה' })[$('המסמך הבא בתור').item.json.fields?.DocType] ?? 'מסמך' }}",
+              "type": "string"
+            },
+            {
+              "id": "p09",
+              "name": "docNumber",
+              "value": "={{ String((Number($('המסמך האחרון מאותו סוג').item.json.fields?.InvoiceNumber) || 1000) + 1) }}",
+              "type": "string"
+            },
+            {
+              "id": "p10",
+              "name": "copyLabel",
+              "value": "מקור",
+              "type": "string"
+            },
+            {
+              "id": "p11",
+              "name": "issueDate",
+              "value": "={{ $now.setZone('Asia/Jerusalem').toFormat('dd/MM/yyyy') }}",
+              "type": "string"
+            },
+            {
+              "id": "p12",
+              "name": "orderId",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.OrderId || '—' }}",
+              "type": "string"
+            },
+            {
+              "id": "p13",
+              "name": "customerId",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.CustomerId }}",
+              "type": "string"
+            },
+            {
+              "id": "p14",
+              "name": "customerName",
+              "value": "={{ $('חיפוש הלקוח').item.json.fields?.Name || '—' }}",
+              "type": "string"
+            },
+            {
+              "id": "p15",
+              "name": "customerCompany",
+              "value": "={{ $('חיפוש הלקוח').item.json.fields?.Company || '—' }}",
+              "type": "string"
+            },
+            {
+              "id": "p16",
+              "name": "customerBusinessNumber",
+              "value": "={{ $('חיפוש הלקוח').item.json.fields?.BusinessNumber || '—' }}",
+              "type": "string"
+            },
+            {
+              "id": "p17",
+              "name": "customerCity",
+              "value": "={{ $('חיפוש הלקוח').item.json.fields?.City || '—' }}",
+              "type": "string"
+            },
+            {
+              "id": "p18",
+              "name": "customerEmail",
+              "value": "={{ $('חיפוש הלקוח').item.json.fields?.Email || '—' }}",
+              "type": "string"
+            },
+            {
+              "id": "p19",
+              "name": "description",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.Description || '—' }}",
+              "type": "string"
+            },
+            {
+              "id": "p20",
+              "name": "lineAmount",
+              "value": "={{ Number(($('המסמך הבא בתור').item.json.fields?.DocType === 'Receipt' ? $('המסמך הבא בתור').item.json.fields?.Total : $('המסמך הבא בתור').item.json.fields?.Amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}",
+              "type": "string"
+            },
+            {
+              "id": "p21",
+              "name": "amount",
+              "value": "={{ Number($('המסמך הבא בתור').item.json.fields?.Amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}",
+              "type": "string"
+            },
+            {
+              "id": "p22",
+              "name": "vatRate",
+              "value": "={{ Math.round(Number($('המסמך הבא בתור').item.json.fields?.VatRate || 0) * 100) + '%' }}",
+              "type": "string"
+            },
+            {
+              "id": "p23",
+              "name": "vatAmount",
+              "value": "={{ Number($('המסמך הבא בתור').item.json.fields?.VatAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}",
+              "type": "string"
+            },
+            {
+              "id": "p24",
+              "name": "total",
+              "value": "={{ Number($('המסמך הבא בתור').item.json.fields?.Total || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}",
+              "type": "string"
+            },
+            {
+              "id": "p25",
+              "name": "totalLabel",
+              "value": "={{ ({ TaxInvoice: 'סה״כ לתשלום', TaxInvoiceReceipt: 'סה״כ שולם', Receipt: 'סה״כ התקבל' })[$('המסמך הבא בתור').item.json.fields?.DocType] ?? 'סה״כ' }}",
+              "type": "string"
+            },
+            {
+              "id": "p26",
+              "name": "vatDisplay",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.DocType === 'Receipt' ? 'none' : 'flex' }}",
+              "type": "string"
+            },
+            {
+              "id": "p27",
+              "name": "paymentLabel",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.PaymentStatus === 'Paid' ? 'שולם' : 'טרם שולם' }}",
+              "type": "string"
+            },
+            {
+              "id": "p28",
+              "name": "fileName",
+              "value": "={{ 'AI-ERP_' + $('המסמך הבא בתור').item.json.fields?.DocType + '_' + ((Number($('המסמך האחרון מאותו סוג').item.json.fields?.InvoiceNumber) || 1000) + 1) + '.pdf' }}",
+              "type": "string"
+            },
+            {
+              "id": "p29",
+              "name": "problem",
+              "value": "={{ [ !$('חיפוש הלקוח').item.json.id ? 'הלקוח ' + $('המסמך הבא בתור').item.json.fields?.CustomerId + ' לא נמצא בטבלת Customers' : '', ($('המסמך האחרון מאותו סוג').item.json.fields?.IssueDate || '') > $now.setZone('Asia/Jerusalem').toISODate() ? 'המסמך האחרון מאותו סוג הופק בתאריך מאוחר מהיום, ואסור להפיק לפניו' : '', $('בדיקת כפילות מספר').item.json.id ? 'המספר הבא כבר קיים במסמך אחר מאותו סוג' : '', !['TaxInvoice', 'TaxInvoiceReceipt', 'Receipt'].includes($('המסמך הבא בתור').item.json.fields?.DocType) ? 'סוג מסמך לא מוכר' : '' ].filter(Boolean).join('; ') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c6641347-8ab7-4080-9490-1ac6d4da9b66",
+      "name": "הכנת נתוני המסמך",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1776,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.problem }}",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "16757595-4fdb-4c70-8f99-b12c6b27d964",
+      "name": "אפשר להפיק?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "html": "<!DOCTYPE html>\n<html lang=\"he\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\">\n<title>{{ $json.docTitle }} {{ $json.docNumber }}</title>\n<style>\n  @page { size: A4; margin: 0; }\n  * { box-sizing: border-box; }\n  html, body { margin: 0; padding: 0; }\n  body {\n    font-family: \"Noto Sans Hebrew\", \"Arial\", \"Liberation Sans\", \"DejaVu Sans\", sans-serif;\n    color: #1f2937;\n    font-size: 13px;\n    line-height: 1.5;\n    -webkit-print-color-adjust: exact;\n    print-color-adjust: exact;\n  }\n  .page { width: 210mm; min-height: 297mm; padding: 16mm 16mm 14mm; position: relative; }\n  .num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }\n\n  /* כותרת */\n  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12mm; }\n  .brand-name { font-size: 26px; font-weight: 800; color: #1e1b4b; letter-spacing: .5px; margin: 0; }\n  .brand-name span { color: #0891b2; }\n  .brand-meta { color: #4b5563; font-size: 12px; margin-top: 4px; }\n  .doc-box { text-align: left; min-width: 64mm; }\n  .doc-title { font-size: 22px; font-weight: 800; color: #1e1b4b; margin: 0; text-align: right; }\n  .doc-number { font-size: 15px; font-weight: 700; color: #0891b2; text-align: right; }\n  .copy-label { display: inline-block; margin-top: 4px; padding: 1px 10px; border: 1.5px solid #1e1b4b; border-radius: 999px; font-size: 11px; font-weight: 700; color: #1e1b4b; }\n  .bar { height: 4px; background: linear-gradient(90deg, #0891b2, #1e1b4b); border-radius: 2px; margin: 8mm 0 6mm; }\n\n  /* פרטים */\n  .cols { display: flex; gap: 8mm; }\n  .card { flex: 1; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; }\n  .card h3 { margin: 0 0 6px; font-size: 12px; color: #6b7280; font-weight: 700; }\n  .row { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }\n  .row .k { color: #6b7280; }\n  .row .v { font-weight: 600; text-align: left; }\n\n  /* שורות */\n  table.lines { width: 100%; border-collapse: collapse; margin-top: 7mm; }\n  table.lines th { background: #1e1b4b; color: #fff; font-weight: 700; font-size: 12px; padding: 8px 10px; text-align: right; }\n  table.lines th.amt, table.lines td.amt { text-align: left; width: 34mm; }\n  table.lines td { padding: 10px; border-bottom: 1px solid #e5e7eb; vertical-align: top; white-space: pre-line; }\n\n  /* סכומים */\n  .totals { width: 82mm; margin-top: 5mm; margin-inline-start: auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }\n  .totals .row { padding: 7px 12px; }\n  .totals .row + .row { border-top: 1px solid #f1f5f9; }\n  .totals .grand { background: #ecfeff; font-size: 15px; font-weight: 800; color: #1e1b4b; }\n  .totals .vat-row { display: {{ $json.vatDisplay }}; }\n\n  .status { margin-top: 6mm; font-size: 12px; color: #374151; }\n  .status b { color: #1e1b4b; }\n\n  /* תחתית */\n  .foot { position: absolute; bottom: 12mm; right: 16mm; left: 16mm; border-top: 1px solid #e5e7eb; padding-top: 4mm; font-size: 10.5px; color: #6b7280; display: flex; justify-content: space-between; gap: 8mm; }\n  .demo { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-28deg); font-size: 64px; font-weight: 900; color: rgba(30, 27, 75, .05); white-space: nowrap; pointer-events: none; }\n</style>\n</head>\n<body>\n<div class=\"page\">\n  <div class=\"demo\" aria-hidden=\"true\">מסמך הדגמה</div>\n\n  <div class=\"top\">\n    <div>\n      <p class=\"brand-name\"><bdi>{{ $json.brandName }}</bdi></p>\n      <div class=\"brand-meta\">{{ $json.brandTagline }}</div>\n      <div class=\"brand-meta\">עוסק מורשה <span class=\"num\">{{ $json.brandBusinessNumber }}</span> (מספר לדוגמה) · {{ $json.brandAddress }}</div>\n      <div class=\"brand-meta\"><span class=\"num\">{{ $json.brandEmail }}</span> · <span class=\"num\">{{ $json.brandPhone }}</span></div>\n    </div>\n    <div class=\"doc-box\">\n      <p class=\"doc-title\">{{ $json.docTitle }}</p>\n      <div class=\"doc-number\">מס׳ <span class=\"num\">{{ $json.docNumber }}</span></div>\n      <span class=\"copy-label\">{{ $json.copyLabel }}</span>\n    </div>\n  </div>\n\n  <div class=\"bar\"></div>\n\n  <div class=\"cols\">\n    <div class=\"card\">\n      <h3>לכבוד</h3>\n      <div class=\"row\"><span class=\"k\">שם</span><span class=\"v\">{{ $json.customerName }}</span></div>\n      <div class=\"row\"><span class=\"k\">חברה</span><span class=\"v\">{{ $json.customerCompany }}</span></div>\n      <div class=\"row\"><span class=\"k\">ע.מ / ח.פ</span><span class=\"v num\">{{ $json.customerBusinessNumber }}</span></div>\n      <div class=\"row\"><span class=\"k\">עיר</span><span class=\"v\">{{ $json.customerCity }}</span></div>\n      <div class=\"row\"><span class=\"k\">דוא״ל</span><span class=\"v num\">{{ $json.customerEmail }}</span></div>\n    </div>\n    <div class=\"card\">\n      <h3>פרטי המסמך</h3>\n      <div class=\"row\"><span class=\"k\">תאריך הפקה</span><span class=\"v num\">{{ $json.issueDate }}</span></div>\n      <div class=\"row\"><span class=\"k\">מספר לקוח</span><span class=\"v num\">{{ $json.customerId }}</span></div>\n      <div class=\"row\"><span class=\"k\">מספר הזמנה</span><span class=\"v num\">{{ $json.orderId }}</span></div>\n      <div class=\"row\"><span class=\"k\">מזהה פנימי</span><span class=\"v num\">{{ $json.invoiceId }}</span></div>\n    </div>\n  </div>\n\n  <table class=\"lines\">\n    <thead>\n      <tr><th>תיאור</th><th class=\"amt\">סכום</th></tr>\n    </thead>\n    <tbody>\n      <tr><td>{{ $json.description }}</td><td class=\"amt\"><span class=\"num\">₪ {{ $json.lineAmount }}</span></td></tr>\n    </tbody>\n  </table>\n\n  <div class=\"totals\">\n    <div class=\"row vat-row\"><span class=\"k\">סכום לפני מע״מ</span><span class=\"v num\">₪ {{ $json.amount }}</span></div>\n    <div class=\"row vat-row\"><span class=\"k\">מע״מ <span class=\"num\">{{ $json.vatRate }}</span></span><span class=\"v num\">₪ {{ $json.vatAmount }}</span></div>\n    <div class=\"row grand\"><span>{{ $json.totalLabel }}</span><span class=\"num\">₪ {{ $json.total }}</span></div>\n  </div>\n\n  <div class=\"status\">מצב תשלום: <b>{{ $json.paymentLabel }}</b></div>\n\n  <div class=\"foot\">\n    <span>הופק אוטומטית במערכת AI-ERP · מסמך הדגמה לפרויקט לימודי, אינו מסמך מס</span>\n    <span class=\"num\">{{ $json.invoiceId }} · {{ $json.docNumber }}</span>\n  </div>\n</div>\n</body>\n</html>\n"
+      },
+      "id": "4ceb4b07-b9fe-417d-bbc3-343b33934567",
+      "name": "בניית המסמך",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        2448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "URL/HTML to PDF",
+        "convertType": "htmlToPDF",
+        "html": "={{ $json.html }}",
+        "advancedOptions": {
+          "name": "={{ $('הכנת נתוני המסמך').item.json.fileName }}",
+          "orientation": "portrait",
+          "paperSize": "a4",
+          "printBackground": true,
+          "margins": "0px",
+          "mediaType": "print",
+          "expiration": 60
+        }
+      },
+      "id": "76052f13-7c87-4f06-8496-9d2347fc3f42",
+      "name": "המרה ל-PDF",
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1.1,
+      "position": [
+        2656,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "x1",
+              "name": "recordId",
+              "value": "={{ $('המסמך הבא בתור').item.json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "x2",
+              "name": "invoiceId",
+              "value": "={{ $('המסמך הבא בתור').item.json.fields?.InvoiceId }}",
+              "type": "string"
+            },
+            {
+              "id": "x3",
+              "name": "stage",
+              "value": "={{ $json.problem ? 'בדיקה לפני הפקה' : 'הפקה' }}",
+              "type": "string"
+            },
+            {
+              "id": "x4",
+              "name": "reason",
+              "value": "={{ ($json.problem || [$json.error?.message ?? $json.message, $json.error?.description].filter(Boolean).join(' · ') || 'כשל לא ידוע בהפקה').toString().slice(0, 900) }}",
+              "type": "string"
+            },
+            {
+              "id": "x5",
+              "name": "continueQueue",
+              "value": "={{ !!$json.problem }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4caad136-d4f1-457b-8ac4-2fa61c8ce1ec",
+      "name": "סיבת הכשל",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        1696
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "name = 'AI-ERP · מסמכי מס' and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        "limit": 1,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "id": "4cce180f-572d-40f8-9084-ad6013ba62e7",
+      "name": "חיפוש תיקיית הבסיס",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        240,
+        896
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive AI-ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id ?? \"\" }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b82c8a11-4fec-4ccf-938e-5dee662c7447",
+      "name": "יש תיקיית בסיס?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "=name = '{{ $('הכנת נתוני המסמך').item.json.year }}' and '{{ $json.id }}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        "limit": 1,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "id": "8b5fb330-9834-40ea-adaf-94d3d787053d",
+      "name": "חיפוש תיקיית השנה",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        896,
+        896
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive AI-ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "AI-ERP · מסמכי מס",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root",
+          "cachedResultName": "/ (Root folder)"
+        },
+        "options": {}
+      },
+      "id": "5b791e4a-34cb-4677-8df6-2423ea6a1fc1",
+      "name": "יצירת תיקיית הבסיס",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        688,
+        1056
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive AI-ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id ?? \"\" }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9acfdc16-1062-4374-a33f-231336cfbf88",
+      "name": "יש תיקיית שנה?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "=name = '{{ $('הכנת נתוני המסמך').item.json.month }}' and '{{ $json.id }}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        "limit": 1,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "id": "d30837ae-81c4-4e86-8f5a-4d0490a11148",
+      "name": "חיפוש תיקיית החודש",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1568,
+        896
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive AI-ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('הכנת נתוני המסמך').item.json.year }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('יצירת תיקיית הבסיס').isExecuted ? $('יצירת תיקיית הבסיס').item.json.id : $('חיפוש תיקיית הבסיס').item.json.id }}"
+        },
+        "options": {}
+      },
+      "id": "f3d490f1-e8c4-4788-80fb-ce3de802bc3e",
+      "name": "יצירת תיקיית השנה",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1344,
+        1056
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive AI-ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id ?? \"\" }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4bec150b-8d3c-477f-9163-e9e5c94a1458",
+      "name": "יש תיקיית חודש?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "t1",
+              "name": "folderId",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "t2",
+              "name": "folderPath",
+              "value": "={{ 'AI-ERP · מסמכי מס/' + $('הכנת נתוני המסמך').item.json.year + '/' + $('הכנת נתוני המסמך').item.json.month }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "77ac9e42-8959-4b29-a976-fa792eac8835",
+      "name": "תיקיית היעד",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2224,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('הכנת נתוני המסמך').item.json.month }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('יצירת תיקיית השנה').isExecuted ? $('יצירת תיקיית השנה').item.json.id : $('חיפוש תיקיית השנה').item.json.id }}"
+        },
+        "options": {}
+      },
+      "id": "49bb7836-82cd-4d35-81fa-8973f6796e60",
+      "name": "יצירת תיקיית החודש",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2000,
+        1056
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive AI-ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('המרה ל-PDF').item.json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "ad33797a-e0e6-4e3d-b1a2-30600bb11485",
+      "name": "הורדת ה-PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2448,
+        896
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "name": "={{ $('הכנת נתוני המסמך').item.json.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('תיקיית היעד').item.json.folderId }}"
+        },
+        "options": {
+          "simplifyOutput": false
+        }
+      },
+      "id": "4f689d0b-c1ed-44be-9bff-780e4e71365d",
+      "name": "שמירה ב-Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2656,
+        896
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive AI-ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('הכנת נתוני המסמך').item.json.recordId }}",
+            "InvoiceNumber": "={{ $('הכנת נתוני המסמך').item.json.nextNumber }}",
+            "IssueDate": "={{ $('הכנת נתוני המסמך').item.json.issueDateISO }}",
+            "PdfUrl": "={{ $json.webViewLink }}",
+            "Status": "Issued",
+            "ErrorReason": ""
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "InvoiceNumber",
+              "displayName": "InvoiceNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "IssueDate",
+              "displayName": "IssueDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PdfUrl",
+              "displayName": "PdfUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ErrorReason",
+              "displayName": "ErrorReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "2e1d6aed-6369-408f-91c0-ed12f4fe83b0",
+      "name": "עדכון: הופק",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        896
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $workflow.id }}"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "6dcc7bd9-1746-49ab-97c4-45d493cc68a4",
+      "name": "המשך לתור",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3104,
+        896
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.recordId }}",
+            "Status": "Error",
+            "ErrorReason": "={{ $json.stage + ': ' + $json.reason }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ErrorReason",
+              "displayName": "ErrorReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "f1b94fe8-924d-4a84-af36-c79113f0e1ac",
+      "name": "סימון: שגיאה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        1696
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "ErrorLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Summary": "={{ 'לא הופק ' + $('סיבת הכשל').item.json.invoiceId + ' (' + $('סיבת הכשל').item.json.stage + ')' }}",
+            "Workflow": "={{ $workflow.name }}",
+            "Node": "={{ $('סיבת הכשל').item.json.stage }}",
+            "Message": "={{ $('סיבת הכשל').item.json.reason }}",
+            "ExecutionUrl": "={{ 'https://YOUR-N8N-INSTANCE.app.n8n.cloud/workflow/' + $workflow.id + '/executions/' + $execution.id }}",
+            "RecordRef": "={{ $('סיבת הכשל').item.json.invoiceId }}",
+            "Severity": "={{ $('סיבת הכשל').item.json.continueQueue ? 'Medium' : 'High' }}",
+            "Status": "Open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Node",
+              "displayName": "Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ExecutionUrl",
+              "displayName": "ExecutionUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RecordRef",
+              "displayName": "RecordRef",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Severity",
+              "displayName": "Severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "badc62ba-05f6-443b-b249-cfd7e4b0a671",
+      "name": "רישום ב-ErrorLog",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        1696
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('סיבת הכשל').item.json.continueQueue }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "66e1e486-a140-45ff-8af1-914678ebc16a",
+      "name": "להמשיך לתור?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        1696
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## WF8 · תור הפקה של מסמכי מס\n**מה הוא עושה:** מפיק מסמך אחד בכל הרצה, לפי סדר הכניסה לתור: מספר רץ, PDF, שמירה ב-Drive ועדכון ב-Airtable. בסוף מפעיל את עצמו שוב, למסמך הבא.\n**למה תור:** שני מסמכים שמופקים באותו רגע יכולים לקבל אותו מספר. תור עם נעילה מונע את זה.\n**הסדר:** שורה עליונה: 1 התחלה ונעילה ← 2 מספר ובדיקות ← 3 PDF. שורה אמצעית: 4 תיקייה ב-Drive ← 5 שמירה ועדכון. שורה תחתונה: 6 כשל.\n**טבלאות:** קורא Invoices, Customers · כותב Invoices, ErrorLog · Drive: AI-ERP · מסמכי מס/שנה/חודש\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה · ❗ מה יכול להשתבש",
+        "height": 230,
+        "width": 3280,
+        "color": 4
+      },
+      "id": "2b6e9f7a-4b50-4d63-b842-8284fd42a694",
+      "name": "Sticky Note 74fbabc5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -832
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 6 · טיפול בכשל (רמה 2)\n- **סיבת הכשל** (Set): השלב והסיבה. בדיקה שנכשלה, או כשל טכני\n- 📝 **סימון: שגיאה** · Invoices: Status = Error, ErrorReason\n- 📝 **רישום ב-ErrorLog** · ErrorLog: Summary, Workflow, Node, Message, ExecutionUrl, RecordRef, Severity, Status = Open\n- **להמשיך לתור?** בדיקה שנכשלה: ממשיכים למסמך הבא. כשל טכני: עוצרים, כי כנראה גם הבא ייכשל\n\n**המספר לא נשמר**, כדי שלא ייווצר חור במספור.\n**3 רמות:** 1 ניסיונות חוזרים בכל צומת · 2 כאן · 3 WF-ERR, כשכל ה-workflow נופל",
+        "height": 580,
+        "width": 860,
+        "color": 3
+      },
+      "id": "82c22c6a-68ea-4a0c-a609-a09e347d2f90",
+      "name": "Sticky Note d012f3e7",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1056,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b01",
+              "name": "brandName",
+              "value": "Shon Electronics",
+              "type": "string"
+            },
+            {
+              "id": "b02",
+              "name": "brandTagline",
+              "value": "חנות אלקטרוניקה · עסק בדוי לפרויקט לימודי",
+              "type": "string"
+            },
+            {
+              "id": "b03",
+              "name": "brandBusinessNumber",
+              "value": "000000000",
+              "type": "string"
+            },
+            {
+              "id": "b04",
+              "name": "brandAddress",
+              "value": "כתובת לדוגמה, ישראל",
+              "type": "string"
+            },
+            {
+              "id": "b05",
+              "name": "brandEmail",
+              "value": "hello@shon-electronics.example",
+              "type": "string"
+            },
+            {
+              "id": "b06",
+              "name": "brandPhone",
+              "value": "03-000-0000",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "3293ffa4-19e4-48c0-abba-8204e9a36311",
+      "name": "פרטי המותג",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2224,
+        0
+      ],
+      "notes": "עותק של config/brand.json בריפו. משנים שם שם, וכאן."
+    },
+    {
+      "parameters": {
+        "content": "### 1 · התחלה ונעילה\n**שלוש דרכים להתחיל:** הופעל מ-WF1 · הרצה ידנית · סריקה יומית 07:00 (רשת ביטחון למסמך שנשאר בתור)\n- 📥 **בדיקת נעילה** · Invoices עם Status = Processing\n- **התור פנוי?** יש מסמך בהפקה: יוצאים בשקט. הוא ימשיך את התור כשיסיים\n- 📥 **המסמך הבא בתור** · Invoices עם Status = Queued, הוותיק ביותר (לפי Created)\n- 📝 **נעילה: בהפקה** · Invoices: Status = Processing\n\n❗ אם ההרצה נופלת באמצע, המסמך נשאר Processing וחוסם את התור. WF-ERR משחרר אותו.",
+        "height": 960,
+        "width": 1100,
+        "color": 5
+      },
+      "id": "53766fcd-cf47-41ac-ae1f-9a6c9875834c",
+      "name": "הערה · 1 התחלה ונעילה",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        -576
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2 · מספר רץ ובדיקות\n- 📥 **המסמך האחרון מאותו סוג** · Invoices: Issued מאותו DocType, המספר הגבוה. המספר הבא = +1. הראשון: 1001\n- 📥 **חיפוש הלקוח** · Customers לפי CustomerId: שם, חברה, ח.פ, עיר, מייל ל-PDF\n- 📥 **בדיקת כפילות מספר** · Invoices: האם המספר הבא כבר תפוס\n- **הכנת נתוני המסמך** (Set): כל השדות לתבנית, ושדה problem עם סיבות לעצירה\n- **אפשר להפיק?** problem ריק: ממשיכים ל-3. אחרת: ל-6\n\n**למה מספר לכל סוג:** לחשבונית מס, לחשבונית מס/קבלה ולקבלה יש סדרות נפרדות.\n❗ תאריך המסמך האחרון מאוחר מהיום: עוצרים, כי אסור להפיק לפניו.",
+        "height": 960,
+        "width": 1060,
+        "color": 6
+      },
+      "id": "42aacf73-0238-49f2-b176-3cb92d6ab320",
+      "name": "הערה · 2 מספר רץ ובדיקות",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1088,
+        -576
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3 · בניית ה-PDF\n- **פרטי המותג** (Set): Shon Electronics. עותק של `config/brand.json` בריפו. משנים שם וכאן\n- **בניית המסמך** (HTML): התבנית `templates/invoice.html`, עברית, מימין לשמאל, A4\n- **המרה ל-PDF** · שירות PDF.co (קרדיטים של n8n). מחזיר קישור זמני לקובץ\n\n❗ 3 ניסיונות. כשל: ל-6.",
+        "height": 960,
+        "width": 640,
+        "color": 5
+      },
+      "id": "d02dda4b-22ab-4dfb-9d93-b245725c4b16",
+      "name": "הערה · 3 בניית ה-PDF",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        -576
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 4 · תיקייה ב-Drive לפי שנה וחודש\nהיעד: **AI-ERP · מסמכי מס / 2026 / 12**\nלכל רמה (בסיס, שנה, חודש): **חיפוש**, ואז **יש?** אם לא: **יצירה**. כך תיקייה נוצרת רק בפעם הראשונה של כל חודש.\n**תיקיית היעד** (Set): המזהה של התיקייה הסופית והנתיב המלא.\n\n❗ שתי תיקיות באותו שם (למשל אחרי יצירה ידנית): החיפוש לוקח את הראשונה. לא ליצור ידנית תיקיות בשמות האלה.",
+        "height": 760,
+        "width": 2160,
+        "color": 6
+      },
+      "id": "63c41807-b784-4c36-9548-17be69fc7ee4",
+      "name": "הערה · 4 תיקייה ב-Drive",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        176,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 5 · שמירה ועדכון\n- **הורדת ה-PDF** (HTTP): מוריד את הקובץ מהקישור של PDF.co\n- **שמירה ב-Drive** · בשם AI-ERP_סוג_מספר.pdf\n- 📝 **עדכון: הופק** · Invoices: InvoiceNumber, IssueDate, PdfUrl, Status = Issued\n- **המשך לתור**: מפעיל את WF8 שוב, למסמך הבא\n\n**למה המספר נשמר רק כאן:** אם משהו נכשל קודם, המספר לא נשרף ואין חור במספור.\n❗ כשל באחד מהשלבים: ל-6. קובץ שנשמר ב-Drive לפני כשל בעדכון נשאר יתום (ש-30 במדריך).",
+        "height": 760,
+        "width": 860,
+        "color": 5
+      },
+      "id": "cd113805-f2d1-43a4-b2ce-5c76e71db7ce",
+      "name": "הערה · 5 שמירה ועדכון",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2384,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "הופעל מ-WF1": {
+      "main": [
+        [
+          {
+            "node": "בדיקת נעילה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת נעילה": {
+      "main": [
+        [
+          {
+            "node": "התור פנוי?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הרצה ידנית": {
+      "main": [
+        [
+          {
+            "node": "בדיקת נעילה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "סריקה יומית 07:00": {
+      "main": [
+        [
+          {
+            "node": "בדיקת נעילה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "התור פנוי?": {
+      "main": [
+        [
+          {
+            "node": "המסמך הבא בתור",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "המסמך הבא בתור": {
+      "main": [
+        [
+          {
+            "node": "נעילה: בהפקה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "נעילה: בהפקה": {
+      "main": [
+        [
+          {
+            "node": "המסמך האחרון מאותו סוג",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "המסמך האחרון מאותו סוג": {
+      "main": [
+        [
+          {
+            "node": "חיפוש הלקוח",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חיפוש הלקוח": {
+      "main": [
+        [
+          {
+            "node": "בדיקת כפילות מספר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת כפילות מספר": {
+      "main": [
+        [
+          {
+            "node": "הכנת נתוני המסמך",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הכנת נתוני המסמך": {
+      "main": [
+        [
+          {
+            "node": "אפשר להפיק?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "אפשר להפיק?": {
+      "main": [
+        [
+          {
+            "node": "פרטי המותג",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "סיבת הכשל",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בניית המסמך": {
+      "main": [
+        [
+          {
+            "node": "המרה ל-PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "המרה ל-PDF": {
+      "main": [
+        [
+          {
+            "node": "חיפוש תיקיית הבסיס",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "סיבת הכשל",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "סיבת הכשל": {
+      "main": [
+        [
+          {
+            "node": "סימון: שגיאה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חיפוש תיקיית הבסיס": {
+      "main": [
+        [
+          {
+            "node": "יש תיקיית בסיס?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יש תיקיית בסיס?": {
+      "main": [
+        [
+          {
+            "node": "חיפוש תיקיית השנה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "יצירת תיקיית הבסיס",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חיפוש תיקיית השנה": {
+      "main": [
+        [
+          {
+            "node": "יש תיקיית שנה?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יצירת תיקיית הבסיס": {
+      "main": [
+        [
+          {
+            "node": "חיפוש תיקיית השנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יש תיקיית שנה?": {
+      "main": [
+        [
+          {
+            "node": "חיפוש תיקיית החודש",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "יצירת תיקיית השנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חיפוש תיקיית החודש": {
+      "main": [
+        [
+          {
+            "node": "יש תיקיית חודש?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יצירת תיקיית השנה": {
+      "main": [
+        [
+          {
+            "node": "חיפוש תיקיית החודש",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יש תיקיית חודש?": {
+      "main": [
+        [
+          {
+            "node": "תיקיית היעד",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "יצירת תיקיית החודש",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תיקיית היעד": {
+      "main": [
+        [
+          {
+            "node": "הורדת ה-PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יצירת תיקיית החודש": {
+      "main": [
+        [
+          {
+            "node": "תיקיית היעד",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הורדת ה-PDF": {
+      "main": [
+        [
+          {
+            "node": "שמירה ב-Drive",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "סיבת הכשל",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "שמירה ב-Drive": {
+      "main": [
+        [
+          {
+            "node": "עדכון: הופק",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "סיבת הכשל",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "עדכון: הופק": {
+      "main": [
+        [
+          {
+            "node": "המשך לתור",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "סיבת הכשל",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "סימון: שגיאה": {
+      "main": [
+        [
+          {
+            "node": "רישום ב-ErrorLog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "רישום ב-ErrorLog": {
+      "main": [
+        [
+          {
+            "node": "להמשיך לתור?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "להמשיך לתור?": {
+      "main": [
+        [
+          {
+            "node": "המשך לתור",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "פרטי המותג": {
+      "main": [
+        [
+          {
+            "node": "בניית המסמך",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Asia/Jerusalem",
+    "callerPolicy": "workflowsFromSameOwner",
+    "binaryMode": "separate",
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID"
+  },
+  "nodeGroups": [
+    {
+      "id": "93a8bf7b-5072-4169-b684-57d686ab08eb",
+      "name": "נעילה ובחירת המסמך",
+      "description": "יוצאים אם מסמך אחר בהפקה; אחרת לוקחים את הוותיק ב-Queued ונועלים אותו (Processing)",
+      "nodeIds": [
+        "f74d1915-85a0-4722-b2f9-8a3d2d16d7cb",
+        "7edd8e22-fa29-4a7f-a921-daee04fc096d",
+        "001c2a3e-30db-4192-bdbe-b02ba68af665",
+        "5a9f59c4-a0ff-46ef-b895-9a4a8bc6477c"
+      ]
+    },
+    {
+      "id": "d6a5640c-3da9-44c4-b0a4-bd001efa82a9",
+      "name": "מספר רץ ובדיקות",
+      "description": "המספר הבא לפי סוג המסמך, לקוח קיים, בלי תאריך אחורה ובלי מספר כפול",
+      "nodeIds": [
+        "61418eb4-9856-468a-bfc5-5e57afa55ae4",
+        "9051b31c-d0f8-4bb5-8315-49183732632b",
+        "fb0f6e18-14b6-4225-8e1c-2c4fcadceb83",
+        "c6641347-8ab7-4080-9490-1ac6d4da9b66"
+      ]
+    },
+    {
+      "id": "c26a9428-2bb8-42a4-a528-b051a1aa10b6",
+      "name": "תיקייה ב-Drive לפי שנה/חודש",
+      "description": "AI-ERP · מסמכי מס/שנה/חודש. כל תיקייה שחסרה נוצרת",
+      "nodeIds": [
+        "4cce180f-572d-40f8-9084-ad6013ba62e7",
+        "b82c8a11-4fec-4ccf-938e-5dee662c7447",
+        "5b791e4a-34cb-4677-8df6-2423ea6a1fc1",
+        "8b5fb330-9834-40ea-adaf-94d3d787053d",
+        "9acfdc16-1062-4374-a33f-231336cfbf88",
+        "f3d490f1-e8c4-4788-80fb-ce3de802bc3e",
+        "d30837ae-81c4-4e86-8f5a-4d0490a11148",
+        "4bec150b-8d3c-477f-9163-e9e5c94a1458",
+        "49bb7836-82cd-4d35-81fa-8973f6796e60",
+        "77ac9e42-8959-4b29-a976-fa792eac8835"
+      ]
+    },
+    {
+      "id": "f0ae269c-9b6c-44f5-8d3a-4face8ea86c0",
+      "name": "סימון כשל ורישום",
+      "description": "המסמך מסומן Error עם סיבה ונרשם ב-ErrorLog. המספר לא נשמר",
+      "nodeIds": [
+        "4caad136-d4f1-457b-8ac4-2fa61c8ce1ec",
+        "f1b94fe8-924d-4a84-af36-c79113f0e1ac",
+        "badc62ba-05f6-443b-b249-cfd7e4b0a671"
+      ]
+    },
+    {
+      "id": "b7eadfdf-0fa0-48ff-8866-413a8b6d2025",
+      "name": "בניית ה-PDF",
+      "description": "פרטי המותג (config/brand.json) + נתוני המסמך ← HTML מהתבנית ← PDF.co",
+      "nodeIds": [
+        "3293ffa4-19e4-48c0-abba-8204e9a36311",
+        "4ceb4b07-b9fe-417d-bbc3-343b33934567",
+        "76052f13-7c87-4f06-8496-9d2347fc3f42"
+      ]
+    }
+  ],
+  "pinData": {},
+  "active": false
+}

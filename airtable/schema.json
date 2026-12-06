@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-06",
+  "about": "מקור האמת למבנה בסיס ה-Airtable של AI-ERP. הסקריפט scripts/airtable_setup.py יוצר ממנו טבלאות ושדות חסרים, ואינו מוחק או משנה קיים. השדה הראשון בכל טבלה הוא השדה הראשי.",
+  "conventions": {
+    "foreignKeys": "קשרים בין טבלאות הם מפתחות טקסט (CUST-0001, ORD-0001, SE-LT-1001, DOC-0001), לא קישורי Airtable",
+    "statusFields": "כל שדה Status הוא טקסט רגיל עם ערכים באנגלית. האפליקציה מציגה תווית בעברית",
+    "prices": "Price ו-UnitPrice כוללים מע\"מ (מחיר לצרכן). ב-Invoices השדה Amount הוא לפני מע\"מ",
+    "requiredByDoc": "doc=true מסמן שדה שמסמך הגמר דורש בשם זהה בדיוק"
+  },
+  "tables": [
+    {
+      "name": "Invoices",
+      "description": "מסמכי מס: טיוטה, אימות, תור, הפקה. מסמך הגמר §9",
+      "fields": [
+        { "name": "InvoiceId", "type": "singleLineText", "description": "מזהה פנימי שנוצר עם הטיוטה, למשל DOC-0001. שונה מהמספר החוקי" },
+        { "name": "InvoiceNumber", "type": "number", "options": { "precision": 0 }, "doc": true, "description": "מספר רץ חוקי. ריק עד ההפקה. WF8 מקצה אותו מהתור" },
+        { "name": "DocType", "type": "singleLineText", "description": "TaxInvoice | TaxInvoiceReceipt | Receipt" },
+        { "name": "CustomerId", "type": "singleLineText", "doc": true, "description": "מפתח ללקוח, למשל CUST-0001" },
+        { "name": "OrderId", "type": "singleLineText", "description": "מפתח להזמנה. ריק במסמך ידני של המנהל" },
+        { "name": "Description", "type": "multilineText", "description": "פירוט: מוצרים, כמויות, הערות" },
+        { "name": "Amount", "type": "currency", "options": { "precision": 2, "symbol": "₪" }, "doc": true, "description": "סכום לפני מע\"מ" },
+        { "name": "VatRate", "type": "percent", "options": { "precision": 0 }, "description": "שיעור המע\"מ שהוחל. 18% מ-01.01.2025" },
+        { "name": "VatAmount", "type": "currency", "options": { "precision": 2, "symbol": "₪" }, "doc": true, "description": "סכום המע\"מ. WF1 מחשב" },
+        { "name": "Total", "type": "currency", "options": { "precision": 2, "symbol": "₪" }, "doc": true, "description": "סכום כולל מע\"מ" },
+        { "name": "Status", "type": "singleLineText", "doc": true, "description": "Draft | Queued | Processing | Issued | Rejected | Error" },
+        { "name": "PaymentStatus", "type": "singleLineText", "description": "Unpaid | Paid" },
+        { "name": "IssueDate", "type": "date", "options": { "dateFormat": { "name": "european" } }, "description": "תאריך ההפקה. לא יכול להיות מוקדם מהמסמך הקודם" },
+        { "name": "PdfUrl", "type": "url", "doc": true, "description": "קישור לקובץ ה-PDF ב-Google Drive" },
+        { "name": "ErrorReason", "type": "multilineText", "description": "למה המסמך נדחה או נכשל" },
+        { "name": "Created", "type": "createdTime", "doc": true, "description": "זמן יצירת הרשומה. הטריגר של WF1 נשען עליו" }
+      ]
+    },
+    {
+      "name": "Leads",
+      "description": "לקוחות פוטנציאליים. מסמך הגמר §9",
+      "fields": [
+        { "name": "Name", "type": "singleLineText", "doc": true, "description": "שם מלא" },
+        { "name": "Email", "type": "email", "doc": true, "description": "מנורמל לאותיות קטנות. מפתח לזיהוי כפילויות" },
+        { "name": "Company", "type": "singleLineText", "doc": true, "description": "חברה. ריק ללקוח פרטי" },
+        { "name": "Status", "type": "singleLineText", "doc": true, "description": "New | Contacted | Replied | Won | Lost | Duplicate" },
+        { "name": "Phone", "type": "phoneNumber", "description": "טלפון" },
+        { "name": "Source", "type": "singleLineText", "description": "Form | App | Manual | Import" },
+        { "name": "Interest", "type": "singleLineText", "description": "במה הליד מתעניין. סוכן המכירות משתמש בזה" },
+        { "name": "LastContactedAt", "type": "dateTime", "options": { "dateFormat": { "name": "european" }, "timeFormat": { "name": "24hour" }, "timeZone": "Asia/Jerusalem" }, "description": "מתי נשלח המייל האחרון" },
+        { "name": "GmailThreadId", "type": "singleLineText", "description": "שרשור ה-Gmail של המייל הקר. WF4b מתאים לפיו תשובות" },
+        { "name": "DuplicateOf", "type": "singleLineText", "description": "אם זה כפול: המייל של הליד המקורי" },
+        { "name": "CustomerId", "type": "singleLineText", "description": "אם הליד הפך ללקוח" },
+        { "name": "Notes", "type": "multilineText", "description": "הערות" },
+        { "name": "Created", "type": "createdTime", "doc": true, "description": "זמן יצירה. הטריגר של WF3 נשען עליו" }
+      ]
+    },
+    {
+      "name": "Products",
+      "description": "קטלוג מוצרים ושירותים. מקור ל-RAG המוצרים (WF7). מסמך הגמר §9",
+      "fields": [
+        { "name": "Name", "type": "singleLineText", "doc": true, "description": "שם המוצר" },
+        { "name": "ProductId", "type": "singleLineText", "description": "מפתח = המק\"ט בחנות, למשל SE-LT-1001" },
+        { "name": "Category", "type": "singleLineText", "doc": true, "description": "קטגוריה" },
+        { "name": "Price", "type": "currency", "options": { "precision": 2, "symbol": "₪" }, "doc": true, "description": "מחיר לצרכן כולל מע\"מ" },
+        { "name": "Description", "type": "multilineText", "doc": true, "description": "תיאור, מפרט ואחריות" },
+        { "name": "InStock", "type": "checkbox", "options": { "icon": "check", "color": "greenBright" }, "doc": true, "description": "במלאי" }
+      ]
+    },
+    {
+      "name": "Tasks",
+      "description": "משימות לבעל העסק. מסמך הגמר §9",
+      "fields": [
+        { "name": "Title", "type": "singleLineText", "doc": true, "description": "כותרת המשימה" },
+        { "name": "Status", "type": "singleLineText", "doc": true, "description": "Open | InProgress | Done" },
+        { "name": "DueDate", "type": "date", "options": { "dateFormat": { "name": "european" } }, "description": "תאריך יעד. הדשבורד מציג משימות להיום" },
+        { "name": "Priority", "type": "singleLineText", "description": "Low | Normal | High" },
+        { "name": "RelatedId", "type": "singleLineText", "description": "רשומה קשורה, למשל ORD-0003" },
+        { "name": "Type", "type": "singleLineText", "description": "Sales | Service | Ops (D-19). ריק = Sales" },
+        { "name": "Channel", "type": "singleLineText", "description": "Store | Telegram | Email | Manual (D-19)" },
+        { "name": "Notes", "type": "multilineText", "description": "הערות" },
+        { "name": "Created", "type": "createdTime", "description": "זמן יצירה" }
+      ]
+    },
+    {
+      "name": "Customers",
+      "description": "לקוחות. טבלה נוספת למסכי האפליקציה ולזיהוי לקוח בסוכן השירות",
+      "fields": [
+        { "name": "Name", "type": "singleLineText", "description": "שם מלא" },
+        { "name": "CustomerId", "type": "singleLineText", "description": "מפתח, למשל CUST-0001" },
+        { "name": "Email", "type": "email", "description": "סוכן השירות מזהה לקוח לפיו" },
+        { "name": "Phone", "type": "phoneNumber", "description": "טלפון" },
+        { "name": "Company", "type": "singleLineText", "description": "חברה, ללקוח עסקי" },
+        { "name": "Type", "type": "singleLineText", "description": "B2C | B2B" },
+        { "name": "BusinessNumber", "type": "singleLineText", "description": "מספר עוסק או ח.פ (בדוי). רשות" },
+        { "name": "City", "type": "singleLineText", "description": "עיר" },
+        { "name": "Notes", "type": "multilineText", "description": "הערות" },
+        { "name": "Created", "type": "createdTime", "description": "זמן יצירה" }
+      ]
+    },
+    {
+      "name": "Orders",
+      "description": "הזמנות, כמו בחנות (scripts/catalog_sync.py). המוצר הראשון ב-ProductId/Quantity/UnitPrice, וכל השורות ב-Lines",
+      "fields": [
+        { "name": "OrderId", "type": "singleLineText", "description": "מפתח, למשל ORD-0001" },
+        { "name": "CustomerId", "type": "singleLineText", "description": "מפתח ללקוח" },
+        { "name": "ProductId", "type": "singleLineText", "description": "מפתח מוצר (המק\"ט בחנות). בהזמנה עם כמה מוצרים: המוצר הראשון, וכל השורות ב-Lines" },
+        { "name": "Quantity", "type": "number", "options": { "precision": 0 }, "description": "כמות" },
+        { "name": "UnitPrice", "type": "currency", "options": { "precision": 2, "symbol": "₪" }, "description": "מחיר ליחידה כולל מע\"מ" },
+        { "name": "Total", "type": "currency", "options": { "precision": 2, "symbol": "₪" }, "description": "כל שורות ההזמנה + משלוח, כולל מע\"מ. בהזמנה עם מוצר אחד בלי משלוח: Quantity × UnitPrice" },
+        { "name": "Status", "type": "singleLineText", "description": "New | Paid | Shipped | Delivered | Cancelled | Refunded" },
+        { "name": "OrderDate", "type": "date", "options": { "dateFormat": { "name": "european" } }, "description": "תאריך ההזמנה" },
+        { "name": "StoreOrderId", "type": "singleLineText", "description": "מספר ההזמנה בחנות (SE-…), כדי שהלקוח והבוט ימצאו אותה" },
+        { "name": "Lines", "type": "multilineText", "description": "שורה לכל מוצר: מק\"ט × כמות · מחיר ליחידה. ושורת משלוח אם שולם" },
+        { "name": "InvoiceId", "type": "singleLineText", "description": "מסמך המס שהופק להזמנה (DOC-…)" },
+        { "name": "Notes", "type": "multilineText", "description": "הערות" },
+        { "name": "Created", "type": "createdTime", "description": "זמן יצירה" }
+      ]
+    },
+    {
+      "name": "ErrorLog",
+      "description": "יומן שגיאות. WF-ERR כותב, סוכן המנהל והאפליקציה קוראים",
+      "fields": [
+        { "name": "Summary", "type": "singleLineText", "description": "תקציר בעברית" },
+        { "name": "Workflow", "type": "singleLineText", "description": "שם ה-workflow שנכשל" },
+        { "name": "Node", "type": "singleLineText", "description": "הצומת שנכשל" },
+        { "name": "Message", "type": "multilineText", "description": "הודעת השגיאה, בלי סודות" },
+        { "name": "ExecutionUrl", "type": "url", "description": "קישור להרצה ב-n8n" },
+        { "name": "RecordRef", "type": "singleLineText", "description": "הרשומה שהושפעה, אם ידועה" },
+        { "name": "Severity", "type": "singleLineText", "description": "Low | Medium | High" },
+        { "name": "Status", "type": "singleLineText", "description": "Open | Resolved" },
+        { "name": "Created", "type": "createdTime", "description": "זמן השגיאה" }
+      ]
+    }
+  ]
+}

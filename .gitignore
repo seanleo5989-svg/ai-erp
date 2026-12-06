@@ -1,0 +1,35 @@
+# סודות — לעולם לא בגיט
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# נתונים פרטיים, ייצואים וגיבויים
+data/private/
+exports/
+backups/
+
+# כלי פיתוח ובדיקות
+node_modules/
+.vercel/
+test-results/
+playwright-report/
+.claude/
+*.log
+
+# מערכת הפעלה
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# הערות פרטיות מהמפגשים (ציטוטי מרצה) — לא לריפו הציבורי
+docs/lecture-notes.md
+
+# הגדרות מקומיות של המחשב של שון (נתיבים אישיים, מזהי n8n) — לא לריפו הציבורי
+config/*.local.json
+__pycache__/
+
+# פלט בנייה עם מזהי החשבון (K7, C5). התבנית בגיט, הפלט נבנה מקומית: python scripts/build_wf1.py --check
+workflows/src/*.sdk.js
+!workflows/src/*.sdk.template.js

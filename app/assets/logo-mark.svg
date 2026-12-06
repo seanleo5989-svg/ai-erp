@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="se-t">
+  <title id="se-t">Shon Electronics</title>
+  <defs>
+    <linearGradient id="se-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2C33"/>
+      <stop offset=".5" stop-color="#0E0F12"/>
+      <stop offset="1" stop-color="#050506"/>
+    </linearGradient>
+    <linearGradient id="se-silver" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset=".38" stop-color="#C7CBD2"/>
+      <stop offset=".62" stop-color="#8B9099"/>
+      <stop offset="1" stop-color="#EDEFF2"/>
+    </linearGradient>
+    <linearGradient id="se-bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE766"/>
+      <stop offset="1" stop-color="#F7B500"/>
+    </linearGradient>
+    <linearGradient id="se-shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="se-glow" cx=".5" cy=".55" r=".5">
+      <stop offset="0" stop-color="#FFD23F" stop-opacity=".30"/>
+      <stop offset="1" stop-color="#FFD23F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- אריח זכוכית שחור -->
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#se-tile)"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#se-glow)"/>
+  <!-- ה-S הכסוף: קשת עליונה וקשת תחתונה. הגב של ה-S הוא הברק -->
+  <path d="M43.5 19.5C41 16 37 14.5 32 14.5c-7 0-11.5 3.5-11.5 9M43.5 40.5c0 5.5-5 9-11.5 9-5.5 0-10-2-12-5.5"
+        fill="none" stroke="url(#se-silver)" stroke-width="7" stroke-linecap="round"/>
+  <!-- הברק הצהוב: הגב האלכסוני של ה-S, עם מרווח כהה שמפריד אותו מהקשתות -->
+  <path d="M19.85 22.5 18.85 25.35 31.75 38.45 33.55 33.35 44.8 40.15 31.1 24.85 29.3 29.95Z"
+        fill="url(#se-bolt)" stroke="#0B0C0F" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke"/>
+  <!-- ברק זכוכית עליון ומסגרת -->
+  <path d="M16 1h32a15 15 0 0 1 15 15v6C46 29 19 29 1 24v-8A15 15 0 0 1 16 1Z" fill="url(#se-shine)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity=".18"/>
+</svg>

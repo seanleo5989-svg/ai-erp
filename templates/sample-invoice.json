@@ -1,0 +1,23 @@
+{
+  "docTitle": "חשבונית מס / קבלה",
+  "docNumber": "1001",
+  "copyLabel": "מקור",
+  "issueDate": "01/12/2026",
+  "invoiceId": "DOC-0001",
+  "orderId": "ORD-0002",
+  "customerId": "CUST-0005",
+  "customerName": "מיכל אברהם",
+  "customerCompany": "משרד אברהם רואי חשבון",
+  "customerBusinessNumber": "—",
+  "customerCity": "ירושלים",
+  "customerEmail": "michal.a@example.com",
+  "description": "מסך 27 אינץ' ELN-View QHD × 3\n(הזמנה ORD-0002)",
+  "lineAmount": "3,279.66",
+  "amount": "3,279.66",
+  "vatRate": "18%",
+  "vatAmount": "590.34",
+  "total": "3,870.00",
+  "totalLabel": "סה״כ לתשלום",
+  "vatDisplay": "flex",
+  "paymentLabel": "שולם"
+}

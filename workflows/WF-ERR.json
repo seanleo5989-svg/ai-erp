@@ -1,0 +1,434 @@
+{
+  "name": "AI-ERP · WF-ERR טיפול בשגיאות (רושם כל תקלה ומשחרר מסמך שנתקע)",
+  "description": "Error Workflow משותף: רישום ב-ErrorLog, ושחרור מסמכים שנתקעו ב-Processing כשתור ההפקה נופל.",
+  "nodes": [
+    {
+      "id": "74881c1d-b92f-4e26-97f8-a58e90539c94",
+      "name": "שגיאה בתהליך",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "49c6e1a5-bce1-430e-9d91-529b44c2a622",
+      "name": "פרטי השגיאה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "Summary",
+              "value": "={{ (\"נכשל: \" + ($json.workflow?.name ?? \"workflow לא ידוע\") + \" · \" + ($json.execution?.lastNodeExecuted ?? \"\")).slice(0, 120) }}",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "Workflow",
+              "value": "={{ $json.workflow?.name ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "e3",
+              "name": "Node",
+              "value": "={{ $json.execution?.lastNodeExecuted ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "e4",
+              "name": "Message",
+              "value": "={{ ($json.execution?.error?.message ?? \"אין הודעת שגיאה\").slice(0, 1000) }}",
+              "type": "string"
+            },
+            {
+              "id": "e5",
+              "name": "ExecutionUrl",
+              "value": "={{ $json.execution?.url ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "e6",
+              "name": "Severity",
+              "value": "={{ ($json.workflow?.name ?? \"\").includes(\"WF8\") ? \"High\" : \"Medium\" }}",
+              "type": "string"
+            },
+            {
+              "id": "e7",
+              "name": "isQueue",
+              "value": "={{ ($json.workflow?.name ?? \"\").includes(\"WF8\") }}",
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7ee5416e-77f0-4b02-9a11-71fb09442c82",
+      "name": "רישום ב-ErrorLog",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "ErrorLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Summary": "={{ $json.Summary }}",
+            "Workflow": "={{ $json.Workflow }}",
+            "Node": "={{ $json.Node }}",
+            "Message": "={{ $json.Message }}",
+            "ExecutionUrl": "={{ $json.ExecutionUrl }}",
+            "Severity": "={{ $json.Severity }}",
+            "Status": "Open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Node",
+              "displayName": "Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ExecutionUrl",
+              "displayName": "ExecutionUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RecordRef",
+              "displayName": "RecordRef",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Severity",
+              "displayName": "Severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "dd30d4ae-2e24-4ea6-b652-1584ba2cc61a",
+      "name": "שגיאה בתור ההפקה?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('פרטי השגיאה').item.json.isQueue }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "e766ddda-0a22-49e5-b7e0-3537ed0c554a",
+      "name": "מסמכים תקועים בהפקה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "filterByFormula": "{Status}='Processing'",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "InvoiceId",
+            "Status"
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "a6a10162-a914-43c3-8197-aab92bc7a836",
+      "name": "שחרור הנעילה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.id }}",
+            "Status": "Error",
+            "ErrorReason": "={{ 'ההפקה נעצרה באמצע, והמסמך שוחרר מהנעילה. ' + $('פרטי השגיאה').first().json.Message }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ErrorReason",
+              "displayName": "ErrorReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "e5221449-c2d1-4c1b-aa12-5e185acaa194",
+      "name": "Sticky Note f30232af",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -560
+      ],
+      "parameters": {
+        "content": "## WF-ERR · טיפול בשגיאות (רמה 3)\n**מה הוא עושה:** n8n מפעיל אותו כש-workflow אחר של AI-ERP נופל בהרצה אמיתית (לא בהרצת בדיקה).\n- **שגיאה בתהליך** (Error Trigger): מקבל את שם ה-workflow, הצומת האחרון, ההודעה והקישור להרצה\n- **פרטי השגיאה** (Set): מסדר לשדות של ErrorLog. נפילה של WF8 = חומרה High\n- 📝 **רישום ב-ErrorLog** · ErrorLog: Summary, Workflow, Node, Message, ExecutionUrl, Severity, Status = Open\n- **שגיאה בתור ההפקה?** ממשיכים רק אם נפל WF8\n- 📥 **מסמכים תקועים בהפקה** · Invoices עם Status = Processing\n- 📝 **שחרור הנעילה** · Invoices: Status = Error עם סיבה, כדי שהתור לא ייחסם\n\n**מצב:** מפורסם 02.12, ומחובר ל-WF1 ול-WF8 (בהגדרות שלהם, Error Workflow). מתעורר רק כש-WF1 או WF8 נופלים אחרי שהם מפורסמים. התראה בטלגרם: שלב 4.\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה",
+        "color": 3,
+        "width": 1300,
+        "height": 760
+      }
+    }
+  ],
+  "connections": {
+    "שגיאה בתהליך": {
+      "main": [
+        [
+          {
+            "node": "פרטי השגיאה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "פרטי השגיאה": {
+      "main": [
+        [
+          {
+            "node": "רישום ב-ErrorLog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "רישום ב-ErrorLog": {
+      "main": [
+        [
+          {
+            "node": "שגיאה בתור ההפקה?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "שגיאה בתור ההפקה?": {
+      "main": [
+        [
+          {
+            "node": "מסמכים תקועים בהפקה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מסמכים תקועים בהפקה": {
+      "main": [
+        [
+          {
+            "node": "שחרור הנעילה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "pinData": {},
+  "active": false
+}
