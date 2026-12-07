@@ -105,6 +105,32 @@ test('מגבלת קצב: 20 בקשות לדקה ל-IP, ו-6 הודעות צ\'א�
   assert.equal(check(msg, { staticData: chatData }).httpStatus, 429);
 });
 
+test('מכסה יומית לצ\'אט: 300 הודעות תקינות ביום מכל ה-IP יחד, ואז הפניה לנציג בלי AI', () => {
+  const staticData = {};
+  const msg = { action: 'chat', payload: { sessionId: 'abcdefgh12', message: 'יש לכם אוזניות?' } };
+  // כל IP שולח 5 הודעות, מתחת למגבלה של 6 בדקה, כך שרק המכסה היומית עוצרת
+  for (let i = 0; i < 300; i += 1) {
+    const ip = '10.1.' + Math.floor(i / 5) + '.1';
+    assert.equal(check(msg, { staticData, headers: { 'x-forwarded-for': ip } }).route, 'chat', 'הודעה ' + (i + 1));
+  }
+  const r = check(msg, { staticData, headers: { 'x-forwarded-for': '10.9.9.9' } });
+  assert.equal(r.httpStatus, 429);
+  assert.equal(r.response.status, 'rate_limited');
+  assert.match(r.response.message, /נציג אנושי/u);
+  // פעולות אחרות (הזמנה, מעקב) לא נחסמות במכסה של הצ'אט
+  assert.equal(check({ action: 'order.track', payload: { email: 'a@b.co', orderId: 'ORD-0001' } }, { staticData, headers: { 'x-forwarded-for': '10.9.9.9' } }).route, 'order.track');
+});
+
+test('מכסה יומית לצ\'אט: הודעה לא תקינה לא נספרת, ויום חדש מתחיל מאפס', () => {
+  const staticData = {};
+  check({ action: 'chat', payload: { sessionId: 'x', message: 'היי' } }, { staticData });
+  assert.equal(staticData.chatDay, undefined);
+  const old = { chatDay: { day: '2000-01-01', count: 999 } };
+  assert.equal(check({ action: 'chat', payload: { sessionId: 'abcdefgh12', message: 'היי' } }, { staticData: old }).route, 'chat');
+  assert.equal(old.chatDay.count, 1);
+  assert.match(old.chatDay.day, /^\d{4}-\d{2}-\d{2}$/u);
+});
+
 test('מגבלת קצב: חלון ישן מתנקה', () => {
   const staticData = { rl: { '10.0.0.1': { start: Date.now() - 61000, count: 99, chat: 99 } } };
   assert.equal(check({ action: 'chat', payload: { sessionId: 'abcdefgh12', message: 'היי' } }, { staticData }).route, 'chat');

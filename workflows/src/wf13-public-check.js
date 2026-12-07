@@ -8,7 +8,9 @@
 // נוסחאות החיפוש ב-Airtable נבנות כאן מערכים שכבר עברו בדיקת תבנית, ועוד עוברות escape.
 
 const ORIGINS = ['http://127.0.0.1:8795', 'http://localhost:8795', 'https://seanleo5989-svg.github.io'];
-const LIMITS = { windowMs: 60 * 1000, perIp: 20, chatPerIp: 6, maxBody: 8000, maxIps: 500 };
+// chatPerDay: מכסה יומית לכל הצ'אט באתר יחד (כל ה-IP). כל תשובה עולה כמה עשיריות סנט ב-OpenAI, והיתרה שם בתשלום מראש,
+// כך ששימוש חריג לא ירוקן אותה בזמן הבדיקה. מתאפסת בחצות, שעון ישראל
+const LIMITS = { windowMs: 60 * 1000, perIp: 20, chatPerIp: 6, chatPerDay: 300, maxBody: 8000, maxIps: 500 };
 const SHIPPING = ['courier', 'locker', 'express'];
 const PAY_METHODS = ['card', 'bit', 'wallet'];
 
@@ -151,5 +153,16 @@ if (action === 'lead.create') {
 }
 
 if (errors.length) return fail(400, 'invalid', 'חלק מהפרטים חסרים או לא תקינים: ' + errors.join('; '));
+
+// 4. מכסה יומית לצ'אט. נספרות רק הודעות תקינות, אחרי מגבלת ה-IP. מעבר למכסה: בלי AI, והלקוח מופנה לנציג אנושי
+if (action === 'chat') {
+  let day;
+  try { day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }); } catch (error) { day = new Date(now).toISOString().slice(0, 10); }
+  store.chatDay = isObj(store.chatDay) && store.chatDay.day === day ? store.chatDay : { day, count: 0 };
+  if (store.chatDay.count >= LIMITS.chatPerDay) {
+    return fail(429, 'rate_limited', 'העוזר האוטומטי ענה היום על מספר השאלות המרבי. אפשר ללחוץ "נציג אנושי" ולכתוב לצוות, או לנסות שוב מחר.');
+  }
+  store.chatDay.count += 1;
+}
 
 return [{ json: { route: action, ip, payload, formula } }];
