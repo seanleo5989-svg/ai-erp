@@ -649,6 +649,10 @@
           "typecast": true
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -792,6 +796,10 @@
           "typecast": true
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -943,7 +951,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// WF13 · payment.confirmed (הדמיה): האם מותר לסמן את ההזמנה כשולמה?\n// הקוד הזה רץ בצומת Code \"בדיקת התשלום\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: טבלת המצבים של docs/api-contract.md §2.2 (סכום באגורות, מצב ההזמנה, txId זהה או אחר,\n// סימון PAY:<txId> בשורה הראשונה של Notes) והכנת טיוטת המסמך. בצמתי IF זה היה עץ של 8 צמתים ויותר.\n// הבדיקות המקומיות: tests/wf13-payment.test.js.\n//\n// פלט: פריט אחד. route:\n//   'pay'   ממשיכים: כותבים סימון, קוראים שוב, מסמנים Paid ויוצרים טיוטה ב-Invoices\n//   'alert' נדחה ונרשם: ErrorLog + משימה בעדיפות גבוהה (amount_mismatch / double_payment / order_not_payable)\n//   'done'  תשובה בלבד (duplicate, או הזמנה שלא נמצאה)\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst cents = (n) => Math.round(Number(n) * 100);\nconst todayIL = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());\nconst LIVE = ['Draft', 'Queued', 'Processing', 'Issued'];\n\nconst req = $('בדיקת הבקשה').first().json.payload;\nconst order = rows('ההזמנה לתשלום')[0] || null;\nconst customer = rows('לקוח ההזמנה')[0] || null;\nconst invoices = rows('מסמכים להזמנה');\nconst marker = 'PAY:' + req.txId;\nconst firstLine = (notes) => text(String(notes || '').split('\\n')[0]);\n\nconst reply = (route, response, extra) => [{ json: Object.assign({ route, httpStatus: 200, response }, extra || {}) }];\n\n// הזמנה לא קיימת, או שהמייל לא של הלקוח שלה: אותה תשובה, בלי לגלות מה מהשניים\nif (!order || !customer || text(customer.Email).toLowerCase() !== req.email || text(order.CustomerId) !== text(customer.CustomerId)) {\n  return reply('done', { ok: false, status: 'rejected', reason: 'order_not_found', message: 'לא מצאנו הזמנה מתאימה לפרטים האלה' });\n}\n\nconst status = text(order.Status);\nconst mark = firstLine(order.Notes);\nconst alert = (reason, message, summary) => reply('alert', { ok: false, status: 'rejected', reason, orderId: order.OrderId, message }, {\n  errorLog: {\n    Summary: summary,\n    Workflow: 'WF13 API לאפליקציה',\n    Node: 'בדיקת התשלום',\n    Message: 'סיבה: ' + reason + '. סכום שהתקבל: ' + req.amount + ' ₪, סכום ההזמנה: ' + order.Total + ' ₪, txId: ' + req.txId + ', מצב: ' + status,\n    RecordRef: order.OrderId,\n    Severity: 'High',\n    Status: 'Open',\n  },\n  task: {\n    Title: 'לבדוק תשלום בהזמנה ' + order.OrderId + ' (' + reason + ')',\n    Status: 'Open',\n    DueDate: todayIL,\n    Priority: 'High',\n    RelatedId: order.OrderId,\n    Notes: 'נפתח אוטומטית ב-WF13. אין החזר כספי אוטומטי בגרסה 1: בודקים מול ספק הסליקה ומחליטים ידנית.',\n  },\n});\n\n// 1. מצב ההזמנה ומניעת כפילות. Paid עם אותו txId = כבר טופל, בלי כתיבה שנייה ובלי מסמך שני\nif (status === 'Paid') {\n  if (mark === marker) return reply('done', { ok: true, status: 'duplicate', orderId: order.OrderId, message: 'התשלום כבר נקלט' });\n  return alert('double_payment', 'ההזמנה כבר שולמה בעסקה אחרת. הצוות יבדוק ויחזור אליך', 'תשלום כפול להזמנה ' + order.OrderId);\n}\nif (status !== 'New') {\n  return alert('order_not_payable', 'ההזמנה לא במצב שאפשר לשלם בו', 'תשלום להזמנה שלא ממתינה לתשלום: ' + order.OrderId + ' (' + status + ')');\n}\n// New, אבל בשורה הראשונה סימון של עסקה אחרת: תשלום אחר באמצע הקליטה\nif (mark.startsWith('PAY:') && mark !== marker) {\n  return alert('double_payment', 'יש כבר תשלום אחר בקליטה להזמנה הזאת. הצוות יבדוק ויחזור אליך', 'שני תשלומים במקביל להזמנה ' + order.OrderId);\n}\n\n// 2. סכום: באגורות, בלי תשלום חלקי\nif (cents(req.amount) !== cents(order.Total)) {\n  return alert('amount_mismatch', 'הסכום ששולם לא תואם לסכום ההזמנה. הצוות יבדוק ויחזור אליך', 'סכום תשלום שגוי בהזמנה ' + order.OrderId);\n}\n\n// 3. טיוטת מסמך: לקוח פרטי = חשבונית מס/קבלה. לקוח עסקי (יש Company) = חשבונית מס ששולמה\nconst hasDoc = invoices.some((i) => LIVE.includes(text(i.Status)) && text(i.DocType) !== 'Receipt');\nconst business = !!text(customer.Company);\nconst description = text(order.Lines) || (order.ProductId + ' × ' + (order.Quantity || 1));\nconst invoice = hasDoc ? null : {\n  DocType: business ? 'TaxInvoice' : 'TaxInvoiceReceipt',\n  CustomerId: order.CustomerId,\n  OrderId: order.OrderId,\n  Description: description,\n  Total: Number(order.Total),\n  PaymentStatus: 'Paid',\n  Status: 'Draft',\n};\nconst oldNotes = String(order.Notes || '');\nreturn reply('pay', { ok: true, status: 'paid', orderId: order.OrderId, invoice: invoice ? 'draft' : 'exists' }, {\n  recordId: order.id,\n  marker,\n  // הסימון כבר שם (ניסיון חוזר אחרי כשל באמצע): לא מוסיפים אותו שוב\n  notes: mark === marker ? oldNotes : marker + (oldNotes ? '\\n' + oldNotes : ''),\n  needInvoice: !!invoice,\n  invoice,\n});\n"
+        "jsCode": "// WF13 · payment.confirmed (הדמיה): האם מותר לסמן את ההזמנה כשולמה?\n// הקוד הזה רץ בצומת Code \"בדיקת התשלום\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: טבלת המצבים של docs/api-contract.md §2.2 (סכום באגורות, מצב ההזמנה, txId זהה או אחר,\n// סימון PAY:<txId> בשורה הראשונה של Notes) והכנת טיוטת המסמך. בצמתי IF זה היה עץ של 8 צמתים ויותר.\n// הבדיקות המקומיות: tests/wf13-payment.test.js.\n//\n// פלט: פריט אחד. route:\n//   'pay'   ממשיכים: כותבים סימון, קוראים שוב, מסמנים Paid ויוצרים טיוטה ב-Invoices\n//   'alert' נדחה ונרשם: ErrorLog + משימה בעדיפות גבוהה (amount_mismatch / double_payment / order_not_payable)\n//   'done'  תשובה בלבד (duplicate, או הזמנה שלא נמצאה)\n//   'pay' עם resume: ניסיון חוזר אחרי שההזמנה כבר Paid אבל הטיוטה ב-Invoices נכשלה. משלימים את הטיוטה\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst cents = (n) => Math.round(Number(n) * 100);\nconst todayIL = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());\nconst LIVE = ['Draft', 'Queued', 'Processing', 'Issued'];\n\nconst req = $('בדיקת הבקשה').first().json.payload;\nconst order = rows('ההזמנה לתשלום')[0] || null;\nconst customer = rows('לקוח ההזמנה')[0] || null;\nconst invoices = rows('מסמכים להזמנה');\nconst marker = 'PAY:' + req.txId;\nconst firstLine = (notes) => text(String(notes || '').split('\\n')[0]);\n\nconst reply = (route, response, extra) => [{ json: Object.assign({ route, httpStatus: 200, response }, extra || {}) }];\n\n// הזמנה לא קיימת, או שהמייל לא של הלקוח שלה: אותה תשובה, בלי לגלות מה מהשניים\nif (!order || !customer || text(customer.Email).toLowerCase() !== req.email || text(order.CustomerId) !== text(customer.CustomerId)) {\n  return reply('done', { ok: false, status: 'rejected', reason: 'order_not_found', message: 'לא מצאנו הזמנה מתאימה לפרטים האלה' });\n}\n\nconst status = text(order.Status);\nconst mark = firstLine(order.Notes);\nconst alert = (reason, message, summary) => reply('alert', { ok: false, status: 'rejected', reason, orderId: order.OrderId, message }, {\n  errorLog: {\n    Summary: summary,\n    Workflow: 'WF13 API לאפליקציה',\n    Node: 'בדיקת התשלום',\n    Message: 'סיבה: ' + reason + '. סכום שהתקבל: ' + req.amount + ' ₪, סכום ההזמנה: ' + order.Total + ' ₪, txId: ' + req.txId + ', מצב: ' + status,\n    RecordRef: order.OrderId,\n    Severity: 'High',\n    Status: 'Open',\n  },\n  task: {\n    Title: 'לבדוק תשלום בהזמנה ' + order.OrderId + ' (' + reason + ')',\n    Status: 'Open',\n    DueDate: todayIL,\n    Priority: 'High',\n    RelatedId: order.OrderId,\n    Notes: 'נפתח אוטומטית ב-WF13. אין החזר כספי אוטומטי בגרסה 1: בודקים מול ספק הסליקה ומחליטים ידנית.',\n  },\n});\n\nconst hasDoc = invoices.some((i) => LIVE.includes(text(i.Status)) && text(i.DocType) !== 'Receipt');\nconst business = !!text(customer.Company);\nconst description = text(order.Lines) || (order.ProductId + ' × ' + (order.Quantity || 1));\nconst draftFor = () => ({\n  DocType: business ? 'TaxInvoice' : 'TaxInvoiceReceipt',\n  CustomerId: order.CustomerId,\n  OrderId: order.OrderId,\n  Description: description,\n  Total: Number(order.Total),\n  PaymentStatus: 'Paid',\n  Status: 'Draft',\n});\nconst oldNotes = String(order.Notes || '');\n\n// 1. מצב ההזמנה ומניעת כפילות. Paid עם אותו txId = כבר טופל, בלי כתיבה שנייה ובלי מסמך שני\nif (status === 'Paid') {\n  if (mark === marker && !hasDoc) {\n    // ניסיון חוזר אחרי שההזמנה סומנה Paid אבל הטיוטה ב-Invoices לא נשמרה: משלימים רק את הטיוטה\n    return reply('pay', { ok: true, status: 'paid', orderId: order.OrderId, invoice: 'draft' }, {\n      recordId: order.id, marker, notes: oldNotes, resume: true, needInvoice: true, invoice: draftFor(),\n    });\n  }\n  if (mark === marker) return reply('done', { ok: true, status: 'duplicate', orderId: order.OrderId, message: 'התשלום כבר נקלט' });\n  return alert('double_payment', 'ההזמנה כבר שולמה בעסקה אחרת. הצוות יבדוק ויחזור אליך', 'תשלום כפול להזמנה ' + order.OrderId);\n}\nif (status !== 'New') {\n  return alert('order_not_payable', 'ההזמנה לא במצב שאפשר לשלם בו', 'תשלום להזמנה שלא ממתינה לתשלום: ' + order.OrderId + ' (' + status + ')');\n}\n// New, אבל בשורה הראשונה סימון של עסקה אחרת: תשלום אחר באמצע הקליטה\nif (mark.startsWith('PAY:') && mark !== marker) {\n  return alert('double_payment', 'יש כבר תשלום אחר בקליטה להזמנה הזאת. הצוות יבדוק ויחזור אליך', 'שני תשלומים במקביל להזמנה ' + order.OrderId);\n}\n\n// 2. סכום: באגורות, בלי תשלום חלקי\nif (cents(req.amount) !== cents(order.Total)) {\n  return alert('amount_mismatch', 'הסכום ששולם לא תואם לסכום ההזמנה. הצוות יבדוק ויחזור אליך', 'סכום תשלום שגוי בהזמנה ' + order.OrderId);\n}\n\n// 3. טיוטת מסמך: לקוח פרטי = חשבונית מס/קבלה. לקוח עסקי (יש Company) = חשבונית מס ששולמה\nconst invoice = hasDoc ? null : draftFor();\nreturn reply('pay', { ok: true, status: 'paid', orderId: order.OrderId, invoice: invoice ? 'draft' : 'exists' }, {\n  recordId: order.id,\n  marker,\n  // הסימון כבר שם (ניסיון חוזר אחרי כשל באמצע): לא מוסיפים אותו שוב\n  notes: mark === marker ? oldNotes : marker + (oldNotes ? '\\n' + oldNotes : ''),\n  needInvoice: !!invoice,\n  invoice,\n});\n"
       }
     },
     {
@@ -1086,6 +1094,10 @@
           "typecast": false
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -1138,7 +1150,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// WF13 · payment.confirmed: אחרי כתיבת הסימון, קוראים את ההזמנה שוב וממשיכים רק אם הסימון שלנו.\n// הקוד הזה רץ בצומת Code \"אימות הסימון\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: השוואת השורה הראשונה של Notes לסימון PAY:<txId>. זו אותה שיטת נעילה כמו ב-WF8:\n// אם שתי הודעות תשלום הגיעו כמעט יחד, רק זו שהסימון שלה נשאר ממשיכה. השנייה מקבלת תשובת \"בקליטה\".\n// הבדיקות המקומיות: tests/wf13-payment.test.js.\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst decision = $('בדיקת התשלום').first().json;\nconst fresh = flat($input.first().json) || {};\nconst first = String(fresh.Notes || '').split('\\n')[0].trim();\nconst verified = first === decision.marker && String(fresh.Status || '').trim() === 'New';\n\nif (verified) return [{ json: { verified: true, httpStatus: 200, response: decision.response } }];\nreturn [{ json: { verified: false, httpStatus: 200, response: { ok: false, status: 'rejected', reason: 'in_progress', orderId: decision.response.orderId, message: 'התשלום להזמנה הזאת כבר בקליטה. אפשר לבדוק את מצב ההזמנה בעוד דקה' } } }];\n"
+        "jsCode": "// WF13 · payment.confirmed: אחרי כתיבת הסימון, קוראים את ההזמנה שוב וממשיכים רק אם הסימון שלנו.\n// הקוד הזה רץ בצומת Code \"אימות הסימון\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: השוואת השורה הראשונה של Notes לסימון PAY:<txId>. זו אותה שיטת נעילה כמו ב-WF8:\n// אם שתי הודעות תשלום הגיעו כמעט יחד, רק זו שהסימון שלה נשאר ממשיכה. השנייה מקבלת תשובת \"בקליטה\".\n// הבדיקות המקומיות: tests/wf13-payment.test.js.\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst decision = $('בדיקת התשלום').first().json;\nconst fresh = flat($input.first().json) || {};\nconst first = String(fresh.Notes || '').split('\\n')[0].trim();\n// resume = השלמת טיוטה אחרי כשל (ההזמנה כבר Paid עם הסימון שלנו). אחרת ממשיכים רק מ-New\nconst state = String(fresh.Status || '').trim();\nconst verified = first === decision.marker && (state === 'New' || (decision.resume === true && state === 'Paid'));\n\nif (verified) return [{ json: { verified: true, httpStatus: 200, response: decision.response } }];\nreturn [{ json: { verified: false, httpStatus: 200, response: { ok: false, status: 'rejected', reason: 'in_progress', orderId: decision.response.orderId, message: 'התשלום להזמנה הזאת כבר בקליטה. אפשר לבדוק את מצב ההזמנה בעוד דקה' } } }];\n"
       }
     },
     {
@@ -1232,6 +1244,10 @@
           "typecast": false
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -1376,6 +1392,10 @@
           "typecast": true
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -1520,6 +1540,10 @@
           "typecast": true
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -1643,6 +1667,10 @@
           "typecast": true
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -2463,6 +2491,10 @@
           "typecast": true
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -2737,6 +2769,10 @@
           "typecast": false
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -2881,6 +2917,10 @@
           "typecast": true
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -2978,6 +3018,10 @@
           "typecast": false
         }
       },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -3073,7 +3117,7 @@
         704
       ],
       "parameters": {
-        "content": "## ❗ גבולות\npayment.confirmed מהדפדפן הוא הדמיה בלבד: מי שיודע מספר הזמנה ומייל יכול לסמן אותה כשולמה. בעסק אמיתי ההודעה מגיעה מספק הסליקה, חתומה, לשרת. לא מהדפדפן.\nמגבלת הקצב נשמרת רק בהרצות אמיתיות. שתי הזמנות באותה שנייה עלולות לקבל אותו ORD: מתאים להדגמה, לא לעומס.\nכל שגיאה חוזרת כ-JSON קצר בעברית, בלי פרטים פנימיים. כשל באמצע עובר ל-WF-ERR.",
+        "content": "## ❗ גבולות\npayment.confirmed מהדפדפן הוא הדמיה בלבד: מי שיודע מספר הזמנה ומייל יכול לסמן אותה כשולמה. בעסק אמיתי ההודעה מגיעה מספק הסליקה, חתומה, לשרת. לא מהדפדפן.\nמגבלת הקצב נשמרת רק בהרצות אמיתיות. שתי הזמנות באותה שנייה עלולות לקבל אותו ORD: מתאים להדגמה, לא לעומס.\nכל שגיאה חוזרת כ-JSON קצר בעברית, בלי פרטים פנימיים. כשל בשמירה ל-Airtable: 2 ניסיונות, ואז 503 ורשומה ב-ErrorLog.",
         "color": 3,
         "width": 2912,
         "height": 544
@@ -3188,6 +3232,264 @@
           ]
         },
         "options": {}
+      }
+    },
+    {
+      "id": "21d96038-cc14-4464-be52-e7d219e73b4b",
+      "name": "כשל בשמירה (אתר)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2944,
+        1424
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · כשל בשמירה ל-Airtable: תשובת שגיאה קצרה בעברית, ורשומה ל-ErrorLog.\n// הקוד הזה רץ בשני צמתי Code: \"כשל בשמירה (אתר)\" ו\"כשל בשמירה (צוות)\" (מצב Run Once for All Items).\n// כל 11 צמתי הכתיבה (Airtable create/update) מוגדרים: Retry On Fail, 2 ניסיונות בהפרש 2 שניות,\n// ו-On Error = Continue (using error output). היציאה האדומה שלהם מגיעה לכאן רק אחרי שגם הניסיון השני נכשל.\n// Why Code: לזהות איזה צומת נכשל ($prevNode), לקצר את הודעת השגיאה, ולהחזיר ללקוח הודעה בלי פרטים פנימיים.\n// הבדיקות המקומיות: tests/wf13-write-error.test.js.\n//\n// פלט: פריט אחד: httpStatus 503, response לתשובה ({ ok:false, status:'unavailable', error:'write_failed', message }),\n// ו-errorLog לצומת \"רישום הכשל ב-ErrorLog\". ניסיון חוזר מהדפדפן בטוח: הזמנה עם אותו SE לא נוצרת פעמיים,\n// תשלום עם אותו txId לא נרשם פעמיים, וטיוטה שחסרה אחרי Paid נוצרת בניסיון הבא (wf13-payment.js).\n\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst pick = (name) => {\n  try {\n    const j = $(name).first().json;\n    return j && typeof j === 'object' ? j : null;\n  } catch (e) {\n    return null;\n  }\n};\n\nconst STAFF_NODES = ['טיוטת מסמך ידנית', 'עדכון סטטוס ההזמנה', 'טיוטה מאישור תשלום ידני', 'עדכון משימה'];\nconst prev = typeof $prevNode !== 'undefined' && $prevNode ? text($prevNode.name) : '';\nconst failedNode = prev || 'לא ידוע';\nconst publicReq = pick('בדיקת הבקשה');\nconst staffReq = pick('בדיקת בקשת צוות');\nconst staff = STAFF_NODES.includes(prev) || (!publicReq && !!staffReq);\nconst req = (staff ? staffReq : publicReq) || {};\nconst payload = req.payload && typeof req.payload === 'object' ? req.payload : {};\nconst action = text(req.route) || 'לא ידוע';\n\n// מזהה לבדיקה: מספר הזמנה, מספר SE מהחנות, או רשומה. בלי מייל ובלי טלפון\nconst computed = pick('חישוב ההזמנה');\nconst draft = payload.draft && typeof payload.draft === 'object' ? payload.draft : {};\nconst ref = text(payload.orderId) || text(computed && computed.order && computed.order.OrderId)\n  || text(draft.OrderId) || text(payload.storeOrderId) || text(payload.recordId) || '';\n\n// הודעת השגיאה המקורית נשמרת רק ב-ErrorLog (פנימי), מקוצרת\nconst item = ($input.first() || {}).json || {};\nconst err = item.error;\nconst detail = text(typeof err === 'string' ? err : (err && (err.message || err.description)) || item.message || 'שגיאה בלי פירוט')\n  .replace(/\\s+/gu, ' ')\n  .slice(0, 300);\nconst execId = typeof $execution !== 'undefined' && $execution ? text($execution.id) : '';\n\nconst PUBLIC_MESSAGES = {\n  'order.create': 'לא הצלחנו לשמור את ההזמנה במערכת כרגע. היא שמורה אצלך בדפדפן, ותישלח שוב אוטומטית.',\n  'payment.confirmed': 'לא הצלחנו לרשום את התשלום במערכת כרגע. לא מחייבים שוב: הרישום יישלח שוב אוטומטית.',\n};\nconst message = staff\n  ? 'השמירה ב-Airtable נכשלה גם בניסיון השני. אפשר לנסות שוב בעוד דקה. אם זה חוזר, הפרטים ב-ErrorLog.'\n  : PUBLIC_MESSAGES[action] || 'לא הצלחנו לשמור את הבקשה כרגע. אפשר לנסות שוב בעוד דקה.';\n\nconst response = { ok: false, status: 'unavailable', error: 'write_failed', message };\n// לצוות מותר לראות באיזה שלב זה נכשל. ללקוח לא\nif (staff) response.step = failedNode;\n\nreturn [{\n  json: {\n    httpStatus: 503,\n    response,\n    errorLog: {\n      Summary: 'כשל בשמירה ל-Airtable: ' + failedNode,\n      Workflow: 'WF13 API לאפליקציה',\n      Node: failedNode,\n      Message: 'פעולה: ' + action + '. ' + detail + (execId ? ' (הרצה ' + execId + ')' : ''),\n      RecordRef: ref,\n      Severity: 'High',\n      Status: 'Open',\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "bc355bab-ffda-43e5-bf6c-1a44c6d9804d",
+      "name": "רישום הכשל (אתר)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        3168,
+        1424
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "ErrorLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Summary": "={{ $json.errorLog.Summary }}",
+            "Workflow": "={{ $workflow.name }}",
+            "Node": "={{ $json.errorLog.Node }}",
+            "Message": "={{ $json.errorLog.Message }}",
+            "RecordRef": "={{ $json.errorLog.RecordRef }}",
+            "Severity": "High",
+            "Status": "Open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Node",
+              "displayName": "Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RecordRef",
+              "displayName": "RecordRef",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Severity",
+              "displayName": "Severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "aca9a1d7-3dce-44d8-8683-77c88e023d79",
+      "name": "כשל בשמירה (צוות)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2048,
+        3824
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · כשל בשמירה ל-Airtable: תשובת שגיאה קצרה בעברית, ורשומה ל-ErrorLog.\n// הקוד הזה רץ בשני צמתי Code: \"כשל בשמירה (אתר)\" ו\"כשל בשמירה (צוות)\" (מצב Run Once for All Items).\n// כל 11 צמתי הכתיבה (Airtable create/update) מוגדרים: Retry On Fail, 2 ניסיונות בהפרש 2 שניות,\n// ו-On Error = Continue (using error output). היציאה האדומה שלהם מגיעה לכאן רק אחרי שגם הניסיון השני נכשל.\n// Why Code: לזהות איזה צומת נכשל ($prevNode), לקצר את הודעת השגיאה, ולהחזיר ללקוח הודעה בלי פרטים פנימיים.\n// הבדיקות המקומיות: tests/wf13-write-error.test.js.\n//\n// פלט: פריט אחד: httpStatus 503, response לתשובה ({ ok:false, status:'unavailable', error:'write_failed', message }),\n// ו-errorLog לצומת \"רישום הכשל ב-ErrorLog\". ניסיון חוזר מהדפדפן בטוח: הזמנה עם אותו SE לא נוצרת פעמיים,\n// תשלום עם אותו txId לא נרשם פעמיים, וטיוטה שחסרה אחרי Paid נוצרת בניסיון הבא (wf13-payment.js).\n\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst pick = (name) => {\n  try {\n    const j = $(name).first().json;\n    return j && typeof j === 'object' ? j : null;\n  } catch (e) {\n    return null;\n  }\n};\n\nconst STAFF_NODES = ['טיוטת מסמך ידנית', 'עדכון סטטוס ההזמנה', 'טיוטה מאישור תשלום ידני', 'עדכון משימה'];\nconst prev = typeof $prevNode !== 'undefined' && $prevNode ? text($prevNode.name) : '';\nconst failedNode = prev || 'לא ידוע';\nconst publicReq = pick('בדיקת הבקשה');\nconst staffReq = pick('בדיקת בקשת צוות');\nconst staff = STAFF_NODES.includes(prev) || (!publicReq && !!staffReq);\nconst req = (staff ? staffReq : publicReq) || {};\nconst payload = req.payload && typeof req.payload === 'object' ? req.payload : {};\nconst action = text(req.route) || 'לא ידוע';\n\n// מזהה לבדיקה: מספר הזמנה, מספר SE מהחנות, או רשומה. בלי מייל ובלי טלפון\nconst computed = pick('חישוב ההזמנה');\nconst draft = payload.draft && typeof payload.draft === 'object' ? payload.draft : {};\nconst ref = text(payload.orderId) || text(computed && computed.order && computed.order.OrderId)\n  || text(draft.OrderId) || text(payload.storeOrderId) || text(payload.recordId) || '';\n\n// הודעת השגיאה המקורית נשמרת רק ב-ErrorLog (פנימי), מקוצרת\nconst item = ($input.first() || {}).json || {};\nconst err = item.error;\nconst detail = text(typeof err === 'string' ? err : (err && (err.message || err.description)) || item.message || 'שגיאה בלי פירוט')\n  .replace(/\\s+/gu, ' ')\n  .slice(0, 300);\nconst execId = typeof $execution !== 'undefined' && $execution ? text($execution.id) : '';\n\nconst PUBLIC_MESSAGES = {\n  'order.create': 'לא הצלחנו לשמור את ההזמנה במערכת כרגע. היא שמורה אצלך בדפדפן, ותישלח שוב אוטומטית.',\n  'payment.confirmed': 'לא הצלחנו לרשום את התשלום במערכת כרגע. לא מחייבים שוב: הרישום יישלח שוב אוטומטית.',\n};\nconst message = staff\n  ? 'השמירה ב-Airtable נכשלה גם בניסיון השני. אפשר לנסות שוב בעוד דקה. אם זה חוזר, הפרטים ב-ErrorLog.'\n  : PUBLIC_MESSAGES[action] || 'לא הצלחנו לשמור את הבקשה כרגע. אפשר לנסות שוב בעוד דקה.';\n\nconst response = { ok: false, status: 'unavailable', error: 'write_failed', message };\n// לצוות מותר לראות באיזה שלב זה נכשל. ללקוח לא\nif (staff) response.step = failedNode;\n\nreturn [{\n  json: {\n    httpStatus: 503,\n    response,\n    errorLog: {\n      Summary: 'כשל בשמירה ל-Airtable: ' + failedNode,\n      Workflow: 'WF13 API לאפליקציה',\n      Node: failedNode,\n      Message: 'פעולה: ' + action + '. ' + detail + (execId ? ' (הרצה ' + execId + ')' : ''),\n      RecordRef: ref,\n      Severity: 'High',\n      Status: 'Open',\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "9e362722-9238-43c5-bc12-80bd9759f725",
+      "name": "רישום הכשל (צוות)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2272,
+        3824
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "ErrorLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Summary": "={{ $json.errorLog.Summary }}",
+            "Workflow": "={{ $workflow.name }}",
+            "Node": "={{ $json.errorLog.Node }}",
+            "Message": "={{ $json.errorLog.Message }}",
+            "RecordRef": "={{ $json.errorLog.RecordRef }}",
+            "Severity": "High",
+            "Status": "Open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Node",
+              "displayName": "Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RecordRef",
+              "displayName": "RecordRef",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Severity",
+              "displayName": "Severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
       }
     }
   ],
@@ -3370,6 +3672,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (אתר)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3378,6 +3687,13 @@
         [
           {
             "node": "תשובה: ההזמנה נשמרה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (אתר)",
             "type": "main",
             "index": 0
           }
@@ -3461,6 +3777,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (אתר)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3512,6 +3835,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (אתר)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3541,6 +3871,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (אתר)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3563,6 +3900,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (אתר)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3571,6 +3915,13 @@
         [
           {
             "node": "תשובה: התשלום נדחה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (אתר)",
             "type": "main",
             "index": 0
           }
@@ -3807,6 +4158,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (צוות)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3891,6 +4249,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (צוות)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3920,6 +4285,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (צוות)",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -3939,6 +4311,13 @@
         [
           {
             "node": "תשובה: המשימה עודכנה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "כשל בשמירה (צוות)",
             "type": "main",
             "index": 0
           }
@@ -3990,6 +4369,38 @@
         [
           {
             "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "כשל בשמירה (אתר)": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "רישום הכשל (אתר)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "כשל בשמירה (צוות)": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "רישום הכשל (צוות)",
             "type": "main",
             "index": 0
           }
@@ -4051,15 +4462,6 @@
       "nodeIds": [
         "471fab8c-ea56-4c3e-baf4-49d547e9bedd",
         "3850a645-21f2-4a6d-8dfe-731c7146e1d8"
-      ]
-    },
-    {
-      "id": "f786f5d1-ae92-49c2-aef7-a2cfedc6ba4e",
-      "name": "צוות · משימה",
-      "description": "task.update",
-      "nodeIds": [
-        "bfea2cb0-b8c5-40f2-9adc-670c7d233a9b",
-        "355dca71-dc0a-4893-b0bb-13338724c7f9"
       ]
     }
   ],

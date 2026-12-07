@@ -27,11 +27,26 @@ function findResult(v, depth) {
   return null;
 }
 
+// זיכרון קצר (B3): ההודעה נשמרת עם מה שהמודל בחר, כדי שהמשך קצר יובן בהודעה הבאה. אותו מבנה כמו ב"שומר ונתב"
+const MEMORY_MAX = 8;
+const MEMORY_TTL_MS = 6 * 60 * 60 * 1000;
+function remember(id, t, command) {
+  if (typeof $getWorkflowStaticData !== 'function' || !id || !text(t)) return;
+  const store = $getWorkflowStaticData('global');
+  if (!store.wf9Memory || typeof store.wf9Memory !== 'object') store.wf9Memory = {};
+  const now = Date.now();
+  const list = (Array.isArray(store.wf9Memory[id]) ? store.wf9Memory[id] : [])
+    .filter((e) => e && typeof e.t === 'string' && now - Number(e.at) < MEMORY_TTL_MS);
+  list.push({ t: Array.from(text(t)).slice(0, 200).join(''), c: text(command), at: now });
+  store.wf9Memory[id] = list.slice(-MEMORY_MAX);
+}
+
 // הגנה כפולה: לפה מגיעים רק מהבעלים. אם לא, לא ממשיכים בכלל
 if (ctx.mode !== 'owner') return [];
 
 const res = ai.error ? null : findResult(ai, 0);
 const intent = res ? text(res.intent) : '';
+if (!ai.error) remember(ctx.chatId, ctx.memText, intent || 'unknown');
 if (COMMANDS.includes(intent)) {
   return [{ json: { ...ctx, route: 'report', command: intent, source: 'ai', note: 'המודל סיווג: ' + intent } }];
 }

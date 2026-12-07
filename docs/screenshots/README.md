@@ -1,6 +1,6 @@
 # צילומי ה-workflows
 
-צילום של כל קנבס ב-n8n, כל workflow בתמונה אחת. לחיצה על תמונה פותחת אותה בגודל מלא. צולם ב-06.12.2026.
+צילום של כל קנבס ב-n8n, כל workflow בתמונה אחת, לפי קובצי ה-JSON שבתיקייה workflows/. לחיצה על תמונה פותחת אותה בגודל מלא. צולם ב-07.12.2026.
 ההסבר על כל workflow: [docs/workflows.md](../workflows.md). קובצי ה-JSON: [workflows/](../../workflows/README.md).
 
 | קובץ | workflow |

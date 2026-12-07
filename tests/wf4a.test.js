@@ -26,12 +26,14 @@ const CFG = {
 
 const node = (items) => ({ all: () => items.map((json) => ({ json })), first: () => ({ json: items[0] }) });
 
-function prepare(leadFields, { cfg = CFG, products = PRODUCTS } = {}) {
+// vector = הפלט של "חיפוש במוצרים" (Qdrant). בלי vector: כאילו הצומת לא קיים, ונשארת רק התאמת מילים
+function prepare(leadFields, { cfg = CFG, products = PRODUCTS, vector } = {}) {
   const nodes = {
     'הגדרות': [cfg],
     'ליד חדש אחד': [leadFields ? asAirtable({ id: 'recLEAD1', ...leadFields }) : {}],
     'מוצרים במלאי': products.length ? products : [{}],
   };
+  if (vector) nodes['חיפוש במוצרים'] = vector;
   const $ = (name) => node(nodes[name]);
   return new Function('$', PREPARE)($)[0].json;
 }
@@ -183,4 +185,72 @@ test('הנושא מהמודל לא מכפיל את "פרסומת", ותגית "�
   const ans = aiAnswer({ subject: 'פרסומת: מסכים', body: 'שמחנו לשמוע מכם. יש לנו מסכים שמתאימים לעבודה משרדית לאורך כל היום.', productIds: [] });
   assert.equal(compose(ctx, ans).subject, '[בדיקה] פרסומת: מסכים');
   assert.equal(compose(ctx, ans, { cfg: { ...CFG, adLabel: '' } }).subject, '[בדיקה] מסכים');
+});
+
+// --- B4: בחירת מוצרים לפי חיפוש ב-Qdrant (אוסף products), עם גיבוי של התאמת מילים ---
+// הפלט של צומת Qdrant במצב load: { document: { pageContent, metadata }, score }. המבנה כמו ב-WF5b ("חיפוש במוצרים")
+const hit = (productId, score) => ({ document: { pageContent: `מק"ט: ${productId}`, metadata: { productId, name: productId, category: 'x', price: 1, inStock: true } }, score });
+
+test('Qdrant: תחום עניין בלי מילה מהקטלוג מקבל מוצרים לפי משמעות, מסודרים לפי ציון', () => {
+  const interest = 'מתנה לאבא שאוהב טבע';
+  assert.equal(prepare(lead({ Interest: interest })).productSource, 'none', 'בלי Qdrant אין התאמת מילים לבקשה הזאת');
+  const r = prepare(lead({ Interest: interest }), { vector: [hit('SE-CM-6002', 0.41), hit('SE-WR-7002', 0.52), hit('SE-CM-6003', 0.31)] });
+  assert.equal(r.productSource, 'qdrant');
+  assert.deepEqual(r.products.map((p) => p.ProductId), ['SE-WR-7002', 'SE-CM-6002', 'SE-CM-6003']);
+  assert.equal(r.products[0].score, 0.52);
+  assert.equal(r.vectorFailed, false);
+  assert.match(r.promptText, /\[SE-WR-7002\] Garmin/);
+});
+
+test('Qdrant: השם והמחיר מ-Airtable, לא מ-Qdrant. מוצר שאזל, מק"ט לא מוכר וציון מתחת לסף לא נבחרים', () => {
+  const r = prepare(lead({ Interest: 'מחשב חזק לעבודה' }), {
+    vector: [hit('SE-LT-1005', 0.9), hit('SE-XX-0000', 0.8), hit('SE-LT-1001', 0.6), hit('SE-LT-1003', 0.29)],
+  });
+  assert.equal(r.productSource, 'qdrant');
+  assert.deepEqual(r.products.map((p) => p.ProductId), ['SE-LT-1001']);
+  const seed = SEED.Products.find((p) => p.ProductId === 'SE-LT-1001');
+  assert.equal(r.products[0].Price, seed.Price);
+  assert.ok(r.products[0].Name.startsWith('Apple MacBook Pro'));
+});
+
+test('Qdrant: אותו מוצר כמה פעמים נספר פעם אחת עם הציון הגבוה, ועד maxProducts', () => {
+  const r = prepare(lead({ Interest: 'אוזניות' }), {
+    cfg: { ...CFG, maxProducts: 2 },
+    vector: [hit('SE-AU-3001', 0.4), hit('SE-AU-3001', 0.7), hit('SE-AU-3002', 0.5), hit('se-au-3003', 0.45)],
+  });
+  assert.deepEqual(r.products.map((p) => [p.ProductId, p.score]), [['SE-AU-3001', 0.7], ['SE-AU-3002', 0.5]]);
+});
+
+test('Qdrant נכשל או בלי תוצאה מעל הסף: חוזרים להתאמת מילים, ומסמנים שהחיפוש נכשל', () => {
+  const failed = prepare(lead(), { vector: [{ error: { message: 'Qdrant timeout' } }] });
+  assert.equal(failed.productSource, 'keywords');
+  assert.equal(failed.vectorFailed, true);
+  assert.deepEqual(failed.products.map((p) => p.ProductId).slice(0, 2), ['SE-DS-5001', 'SE-DS-5002']);
+  const low = prepare(lead(), { vector: [hit('SE-GM-4002', 0.12)] });
+  assert.equal(low.productSource, 'keywords');
+  assert.equal(low.vectorFailed, false);
+  const empty = prepare(lead(), { vector: [{}] });
+  assert.equal(empty.productSource, 'keywords');
+});
+
+test('Qdrant: בלי תחום עניין לא משתמשים בתוצאות, גם אם הגיעו', () => {
+  const r = prepare(lead({ Interest: '' }), { vector: [hit('SE-DS-5003', 0.9)] });
+  assert.equal(r.productSource, 'none');
+  assert.deepEqual(r.products, []);
+});
+
+test('Qdrant: הסף ניתן לשינוי ב"הגדרות" (minProductScore), וערך לא תקין חוזר ל-0.3', () => {
+  const vector = [hit('SE-WR-7001', 0.35)];
+  assert.equal(prepare(lead({ Interest: 'שעון לריצה' }), { vector }).productSource, 'qdrant');
+  assert.equal(prepare(lead({ Interest: 'שעון לריצה' }), { vector, cfg: { ...CFG, minProductScore: 0.5 } }).productSource, 'keywords');
+  assert.equal(prepare(lead({ Interest: 'שעון לריצה' }), { vector, cfg: { ...CFG, minProductScore: 7 } }).productSource, 'qdrant');
+});
+
+test('השורה ב-Notes של הליד אומרת מאיפה נבחרו המוצרים', () => {
+  const viaQdrant = prepare(lead({ Interest: 'משהו לצפייה בסרטים בסלון' }), { vector: [hit('SE-DS-5003', 0.52)] });
+  const out = compose(viaQdrant, aiAnswer({ subject: 'טלוויזיה לסלון', body: 'בחרנו בשבילכם טלוויזיה מתאימה לסלון.', productIds: ['SE-DS-5003'] }));
+  assert.match(out.noteLine, /מוצרים: SE-DS-5003 \(לפי חיפוש ב-Qdrant\)/);
+  assert.equal(out.productSource, 'qdrant');
+  const viaWords = compose(prepare(lead()), aiAnswer({ subject: 'מסכים', body: 'מסכים מתאימים לצוות.', productIds: ['SE-DS-5001'] }));
+  assert.match(viaWords.noteLine, /\(לפי מילים מהקטלוג\)/);
 });

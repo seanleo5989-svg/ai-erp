@@ -34,6 +34,7 @@ CODE = {
     "DASHBOARD": "wf13-dashboard.js",
     "LIST": "wf13-list.js",
     "ORDER_STATUS": "wf13-order-status.js",
+    "WRITE_ERROR": "wf13-write-error.js",
 }
 
 DEFAULTS = {

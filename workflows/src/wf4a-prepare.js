@@ -1,6 +1,6 @@
 // WF4a · צומת Code "הכנת הפנייה" (Run Once for All Items).
-// מקבל: ליד חדש אחד ומוצרים במלאי מ-Airtable, ואת צומת "הגדרות".
-// מחזיר: פריט אחד עם פרטי הליד, עד 3 מוצרים מתאימים, הנמען והטקסט למודל.
+// מקבל: ליד חדש אחד ומוצרים במלאי מ-Airtable, את תוצאות "חיפוש במוצרים" (Qdrant), ואת צומת "הגדרות".
+// מחזיר: פריט אחד עם פרטי הליד, עד 3 מוצרים מתאימים, מאיפה נבחרו (productSource), הנמען והטקסט למודל.
 // עוצר לפני המודל כשאין למי לשלוח, כדי שלא תהיה עלות AI על מייל שלא יישלח.
 // בדיקות מקומיות: tests/wf4a.test.js
 const cfg = $('הגדרות').first().json;
@@ -24,7 +24,10 @@ if (testMode && !EMAIL.test(testRecipient)) {
   throw new Error('מצב בדיקה פעיל, ובצומת "הגדרות" אין testRecipient תקין. לא נשלח מייל ולא הופעל מודל. ממלאים כתובת בדיקה שלך (לא את כתובת השולח), ומריצים שוב.');
 }
 
-// --- התאמת מוצרים לתחום העניין (עד שיהיה RAG המוצרים בשלב 4) ---
+// --- בחירת מוצרים לתחום העניין ---
+// 1. חיפוש לפי משמעות ב-Qdrant (אוסף products, הצומת "חיפוש במוצרים"): מוצר עם ציון מעל הסף, שגם נמצא במלאי ב-Airtable.
+// 2. אם Qdrant נכשל או שאין אף מוצר מעל הסף: התאמת מילים מהקטלוג (למטה).
+// השם, המחיר והמלאי תמיד מ-Airtable. מ-Qdrant לוקחים רק את ה-ProductId ואת הציון.
 const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 const STOP = new Set(['של', 'עם', 'על', 'את', 'או', 'גם', 'לי', 'אני', 'אנחנו', 'צריך', 'צריכה', 'צריכים', 'רוצה', 'רוצים', 'מחפש', 'מחפשת', 'מחפשים', 'משהו', 'עבור', 'בשביל', 'כמה', 'for', 'the', 'and', 'with']);
 // "מסכים" ו"מסך" ← "מסכ": קודם מורידים ים/ות, ואז מחליפים אותיות סופיות
@@ -60,18 +63,47 @@ const scored = catalog.map((p, order) => {
   for (const vs of want) score += hit(cat, vs) ? 3 : hit(name, vs) ? 2 : hit(desc, vs) ? 1 : 0;
   return { p, score, order };
 });
-const picked = scored
+const shape = (p, score) => ({
+  ProductId: text(p.ProductId),
+  Name: clip(p.Name, 80),
+  Category: clip(p.Category, 40),
+  Price: Number(p.Price) || 0,
+  Description: clip(p.Description, 220),
+  score,
+});
+const fromWords = scored
   .filter((s) => s.score > 0)
   .sort((a, b) => b.score - a.score || a.order - b.order)
   .slice(0, maxProducts)
-  .map(({ p, score }) => ({
-    ProductId: text(p.ProductId),
-    Name: clip(p.Name, 80),
-    Category: clip(p.Category, 40),
-    Price: Number(p.Price) || 0,
-    Description: clip(p.Description, 220),
-    score,
-  }));
+  .map(({ p, score }) => shape(p, score));
+
+// הסף לציון של Qdrant (0 עד 1). אפשר לשנות ב"הגדרות" (minProductScore). 0.3 הוא ערך התחלתי, לא כוונון שנמדד
+const minSetting = Number(cfg.minProductScore);
+const MIN_VECTOR = minSetting > 0 && minSetting < 1 ? minSetting : 0.3;
+function vectorItems() {
+  try { return $('חיפוש במוצרים').all() || []; } catch (e) { return []; }
+}
+const inStock = new Map(catalog.map((p) => [text(p.ProductId).trim().toUpperCase(), p]));
+const best = new Map();
+let vectorFailed = false;
+if (want.length) {
+  for (const it of vectorItems()) {
+    const j = (it && it.json) || {};
+    if (j.error) { vectorFailed = true; continue; }
+    const md = (j.document && j.document.metadata) || {};
+    const id = text(md.productId).trim().toUpperCase();
+    const score = Number(j.score);
+    const p = inStock.get(id);
+    if (!p || !Number.isFinite(score) || score < MIN_VECTOR) continue;
+    if (!best.has(id) || best.get(id).score < score) best.set(id, { p, score });
+  }
+}
+const fromVector = [...best.values()]
+  .sort((a, b) => b.score - a.score)
+  .slice(0, maxProducts)
+  .map(({ p, score }) => shape(p, Math.round(score * 1000) / 1000));
+const picked = fromVector.length ? fromVector : fromWords;
+const productSource = fromVector.length ? 'qdrant' : fromWords.length ? 'keywords' : 'none';
 
 const name = clip(lead.Name, 80);
 const firstName = name.split(' ')[0] || '';
@@ -109,6 +141,8 @@ return [{
     testMode,
     to: testMode ? testRecipient : email,
     products: picked,
+    productSource,
+    vectorFailed,
     promptText,
   },
 }];

@@ -113,9 +113,10 @@ parts.push('</div>');
 const label = text(cfg.adLabel).trim();
 const fullSubject = `${ctx.testMode ? '[בדיקה] ' : ''}${label ? label + ': ' : ''}${subject}`;
 const ids = chosen.map((p) => p.ProductId);
+const SOURCE_LABEL = { qdrant: 'לפי חיפוש ב-Qdrant', keywords: 'לפי מילים מהקטלוג' };
 const noteLine = [
   `מייל ראשון נשלח${ctx.testMode ? ' לכתובת הבדיקה, לא לליד' : ''}`,
-  `מוצרים: ${ids.join(', ') || 'אין'}`,
+  `מוצרים: ${ids.join(', ') || 'אין'}${ids.length && SOURCE_LABEL[ctx.productSource] ? ' (' + SOURCE_LABEL[ctx.productSource] + ')' : ''}`,
   usedFallback ? `נוסח קבוע בלי AI (${reasons.join('; ')})` : 'נוסח AI',
 ].join('. ');
 
@@ -131,6 +132,7 @@ return [{
     fallbackReason: reasons.join('; '),
     testMode: ctx.testMode,
     prevNotes: ctx.prevNotes || '',
+    productSource: ctx.productSource || '',
     noteLine,
   },
 }];

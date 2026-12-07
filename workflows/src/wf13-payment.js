@@ -8,6 +8,7 @@
 //   'pay'   ממשיכים: כותבים סימון, קוראים שוב, מסמנים Paid ויוצרים טיוטה ב-Invoices
 //   'alert' נדחה ונרשם: ErrorLog + משימה בעדיפות גבוהה (amount_mismatch / double_payment / order_not_payable)
 //   'done'  תשובה בלבד (duplicate, או הזמנה שלא נמצאה)
+//   'pay' עם resume: ניסיון חוזר אחרי שההזמנה כבר Paid אבל הטיוטה ב-Invoices נכשלה. משלימים את הטיוטה
 
 const flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);
 const rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);
@@ -52,8 +53,28 @@ const alert = (reason, message, summary) => reply('alert', { ok: false, status: 
   },
 });
 
+const hasDoc = invoices.some((i) => LIVE.includes(text(i.Status)) && text(i.DocType) !== 'Receipt');
+const business = !!text(customer.Company);
+const description = text(order.Lines) || (order.ProductId + ' × ' + (order.Quantity || 1));
+const draftFor = () => ({
+  DocType: business ? 'TaxInvoice' : 'TaxInvoiceReceipt',
+  CustomerId: order.CustomerId,
+  OrderId: order.OrderId,
+  Description: description,
+  Total: Number(order.Total),
+  PaymentStatus: 'Paid',
+  Status: 'Draft',
+});
+const oldNotes = String(order.Notes || '');
+
 // 1. מצב ההזמנה ומניעת כפילות. Paid עם אותו txId = כבר טופל, בלי כתיבה שנייה ובלי מסמך שני
 if (status === 'Paid') {
+  if (mark === marker && !hasDoc) {
+    // ניסיון חוזר אחרי שההזמנה סומנה Paid אבל הטיוטה ב-Invoices לא נשמרה: משלימים רק את הטיוטה
+    return reply('pay', { ok: true, status: 'paid', orderId: order.OrderId, invoice: 'draft' }, {
+      recordId: order.id, marker, notes: oldNotes, resume: true, needInvoice: true, invoice: draftFor(),
+    });
+  }
   if (mark === marker) return reply('done', { ok: true, status: 'duplicate', orderId: order.OrderId, message: 'התשלום כבר נקלט' });
   return alert('double_payment', 'ההזמנה כבר שולמה בעסקה אחרת. הצוות יבדוק ויחזור אליך', 'תשלום כפול להזמנה ' + order.OrderId);
 }
@@ -71,19 +92,7 @@ if (cents(req.amount) !== cents(order.Total)) {
 }
 
 // 3. טיוטת מסמך: לקוח פרטי = חשבונית מס/קבלה. לקוח עסקי (יש Company) = חשבונית מס ששולמה
-const hasDoc = invoices.some((i) => LIVE.includes(text(i.Status)) && text(i.DocType) !== 'Receipt');
-const business = !!text(customer.Company);
-const description = text(order.Lines) || (order.ProductId + ' × ' + (order.Quantity || 1));
-const invoice = hasDoc ? null : {
-  DocType: business ? 'TaxInvoice' : 'TaxInvoiceReceipt',
-  CustomerId: order.CustomerId,
-  OrderId: order.OrderId,
-  Description: description,
-  Total: Number(order.Total),
-  PaymentStatus: 'Paid',
-  Status: 'Draft',
-};
-const oldNotes = String(order.Notes || '');
+const invoice = hasDoc ? null : draftFor();
 return reply('pay', { ok: true, status: 'paid', orderId: order.OrderId, invoice: invoice ? 'draft' : 'exists' }, {
   recordId: order.id,
   marker,

@@ -1,6 +1,9 @@
-"""בדיקות לסורק הדליפות של העותק הציבורי (scripts/make_public_copy.py). בלי רשת ובלי git."""
+"""בדיקות לסורק הדליפות של העותק הציבורי (scripts/make_public_copy.py). בלי רשת. git רק בתיקייה זמנית."""
 
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -48,6 +51,11 @@ class LeakScanTest(unittest.TestCase):
             found = m.scan_dir(root)
         self.assertEqual([f[0] for f in found], ["README.md"])
 
+    def test_missing_marker_is_caught(self):
+        # נבנה בזמן ריצה, כדי שהסימון לא יופיע כמו שהוא גם בקובץ הבדיקה שבעותק
+        self.assertLeak("- זמן ידני: `" + "[" * 2 + "חסר: כמה דקות]]`")
+        self.assertClean("[[D-07]] ו-[חסר] בסוגר אחד")
+
     def test_internal_files_are_excluded(self):
         for path in ["docs/handoff/C1.md", "docs/tasks/C5.md", "docs/TASKS.md", "scripts/team.py", "team.cmd",
                      "config/n8n.local.json", ".env", ".env.local", "docs/lecture-notes.md"]:
@@ -61,6 +69,53 @@ class LeakScanTest(unittest.TestCase):
             self.assertTrue(m.excluded(path), path)
         for path in ["docs/decisions.md", "docs/service-bot.md", "docs/manager-bot.md", "docs/schema.md", "app/store/store.js"]:
             self.assertFalse(m.excluded(path), path)
+
+    def test_required_files_are_public(self):
+        for path in m.REQUIRED:
+            self.assertFalse(m.excluded(path), path)
+
+    @unittest.skipUnless((m.ROOT / m.OVERLAY_DIR).is_dir(), "רק בריפו המקומי, לא בעותק הציבורי")
+    def test_required_files_exist(self):
+        for path in m.REQUIRED:
+            self.assertTrue((m.ROOT / path).is_file() or (m.ROOT / m.OVERLAY_DIR / path).is_file(), path)
+
+
+@unittest.skipUnless(shutil.which("git"), "צריך git")
+class GuardTest(unittest.TestCase):
+    """--force לא מוחק ריפו עם היסטוריה, כמו העותק המקומי של הריפו הציבורי."""
+
+    def git(self, cwd, *args):
+        subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args], cwd=cwd, check=True, capture_output=True)
+
+    def make_repo(self, d, commits, remote=False):
+        self.git(d, "init", "-q")
+        for i in range(commits):
+            (Path(d) / "f.txt").write_text(str(i), encoding="utf-8")
+            self.git(d, "add", "f.txt")
+            self.git(d, "commit", "-q", "-m", str(i))
+        if remote:
+            self.git(d, "remote", "add", "origin", "https://example.com/x.git")
+
+    def test_default_out_is_not_the_public_clone(self):
+        self.assertNotEqual(m.DEFAULT_OUT.name, "ai-erp-public")
+
+    def test_repo_with_history_is_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.make_repo(d, 2)
+            with self.assertRaises(SystemExit):
+                m.guard_existing_repo(Path(d))
+
+    def test_repo_with_remote_is_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.make_repo(d, 1, remote=True)
+            with self.assertRaises(SystemExit):
+                m.guard_existing_repo(Path(d))
+
+    def test_fresh_build_can_be_rebuilt(self):
+        with tempfile.TemporaryDirectory() as d:
+            m.guard_existing_repo(Path(d))  # בלי .git
+            self.make_repo(d, 1)
+            m.guard_existing_repo(Path(d))  # קומיט אחד של --init, בלי remote
 
 
 class TrimTest(unittest.TestCase):

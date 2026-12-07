@@ -45,8 +45,23 @@ test('הסכום נבדק באגורות: 1815.004 עובר, 1815.01 נדחה ו
   assert.equal(r.task.RelatedId, 'ORD-0017');
 });
 
-test('Paid עם אותו txId: duplicate, בלי כתיבה ובלי מסמך שני', () => {
+test('Paid עם אותו txId בלי מסמך (הטיוטה נכשלה בניסיון הקודם): משלימים רק את הטיוטה', () => {
   const r = decide({ order: orderRec({ Status: 'Paid', Notes: 'PAY:TX-111111\nישן' }) });
+  assert.equal(r.route, 'pay');
+  assert.equal(r.resume, true);
+  assert.equal(r.notes, 'PAY:TX-111111\nישן');
+  assert.equal(r.needInvoice, true);
+  assert.equal(r.invoice.DocType, 'TaxInvoiceReceipt');
+  assert.equal(r.invoice.OrderId, 'ORD-0017');
+  assert.equal(r.response.status, 'paid');
+  const rejectedOnly = decide({ order: orderRec({ Status: 'Paid', Notes: 'PAY:TX-111111' }), invoices: [rec({ OrderId: 'ORD-0017', Status: 'Rejected', DocType: 'TaxInvoiceReceipt' })] });
+  assert.equal(rejectedOnly.route, 'pay');
+  const other = decide({ order: orderRec({ Status: 'Paid', Notes: 'PAY:TX-999999' }) });
+  assert.equal(other.route, 'alert');
+});
+
+test('Paid עם אותו txId ויש מסמך: duplicate, בלי כתיבה ובלי מסמך שני', () => {
+  const r = decide({ order: orderRec({ Status: 'Paid', Notes: 'PAY:TX-111111\nישן' }), invoices: [rec({ OrderId: 'ORD-0017', Status: 'Queued', DocType: 'TaxInvoiceReceipt' })] });
   assert.equal(r.route, 'done');
   assert.equal(r.response.ok, true);
   assert.equal(r.response.status, 'duplicate');
@@ -102,4 +117,10 @@ test('אימות הסימון: ממשיכים רק אם השורה הראשונ�
   assert.equal(lost.verified, false);
   assert.equal(lost.response.reason, 'in_progress');
   assert.equal(verify({ Notes: 'PAY:TX-111111', Status: 'Paid' }).verified, false);
+  // השלמת טיוטה (resume): Paid עם הסימון שלנו עובר, סימון של עסקה אחרת או מצב אחר לא
+  const resume = decide({ order: orderRec({ Status: 'Paid', Notes: 'PAY:TX-111111' }) });
+  const verifyResume = (fields) => run(VERIFY, { input: [rec(fields)], nodes: { 'בדיקת התשלום': [resume] } })[0];
+  assert.equal(verifyResume({ Notes: 'PAY:TX-111111', Status: 'Paid' }).verified, true);
+  assert.equal(verifyResume({ Notes: 'PAY:TX-222222', Status: 'Paid' }).verified, false);
+  assert.equal(verifyResume({ Notes: 'PAY:TX-111111', Status: 'Cancelled' }).verified, false);
 });

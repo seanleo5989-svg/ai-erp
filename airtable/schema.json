@@ -47,7 +47,7 @@
         { "name": "DuplicateOf", "type": "singleLineText", "description": "אם זה כפול: המייל של הליד המקורי" },
         { "name": "CustomerId", "type": "singleLineText", "description": "אם הליד הפך ללקוח" },
         { "name": "Notes", "type": "multilineText", "description": "הערות" },
-        { "name": "Created", "type": "createdTime", "doc": true, "description": "זמן יצירה. הטריגר של WF3 נשען עליו" }
+        { "name": "Created", "type": "createdTime", "doc": true, "description": "זמן יצירה. ל-WF3 אין טריגר של Airtable: הליד מגיע מהטופס או מ-WF13, ונשמר רק אחרי בדיקת כפילות (D-16)" }
       ]
     },
     {

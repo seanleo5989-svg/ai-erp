@@ -9,6 +9,7 @@
   const UI = window.SEUI;
   const SD = window.StoreDb;
   const LC = window.LeadsCore;
+  const CC = window.CrmCore; // לוגיקה טהורה של המסכים (crm-core.js), נבדקת ב-tests/crm-core.test.js
   const h = UI.el;
   const main = document.getElementById('main');
 
@@ -116,14 +117,20 @@
     chatDrafts: {}, // טיוטת תשובה לכל צ'אט חי, כדי שהודעה חדשה מהלקוח (ציור מחדש) לא תמחק את מה שכבר הקלדתם
     tasks: { tab: 'open', role: null },
     products: { category: '', low: false, movesSku: '', move: { sku: '', reason: '', qty: '', note: '' } },
-    documents: { type: '', q: '', server: null, msg: null },
+    documents: { type: '', status: '', q: '', server: null, msg: null },
     data: { pending: null, msg: null },
     media: { category: '', filter: '' },
     automations: { flow: '', status: '' },
     // מסך "חיבור ל-n8n": תוצאות אחרונות וטיוטות טפסים, כדי שציור מחדש לא ימחק אותן
     n8n: { dash: null, list: null, table: 'Orders', type: '', limit: '50', msg: {}, drafts: {} },
     focusAfter: null,
-    addOpen: { leads: false, tasks: false },
+    addOpen: { leads: false, tasks: false, customers: false },
+    // לוח הבקרה מהשרת: idle (עוד לא נטען) / loading / done. הנתונים עצמם ב-state.n8n.dash, משותפים למסך "חיבור לשרת"
+    dashLive: { status: 'idle', error: '' },
+    // הודעות תוצאה של טפסים (ליד, לקוח): נשמרות בציור מחדש ומתאפסות במעבר מסך
+    formMsg: {},
+    // שליחה שעוד לא הסתיימה: חוסם שליחה כפולה גם אם המסך צויר מחדש באמצע
+    pending: { lead: false, customer: false },
   };
   let leads = [];
   let leadsWarning = null;
@@ -205,6 +212,30 @@
     const d = h('details', { class: 'panel add-panel', open: !!state.addOpen[key] }, h('summary', {}, UI.icon('plus'), label), form);
     d.addEventListener('toggle', () => { state.addOpen[key] = d.open; });
     return d;
+  }
+
+  /* חיבור לשרת = כתובת שרת וקוד צוות שנשמר בלשונית הזאת (מסך "חיבור לשרת").
+     בלי שניהם המערכת במצב הדגמה: הנתונים בדפדפן, ושום דבר מהטפסים לא נשלח לשרת */
+  function serverConnected() {
+    const s = api ? api.status() : null;
+    return !!(s && s.configured && s.hasStaffKey);
+  }
+  const noDot = (v) => String(v || '').trim().replace(/[.]+$/u, '');
+
+  /* הודעת תוצאה של טופס (role=status). m = { kind: ok|bad|warn|idle, text, href?, linkText? } */
+  function msgChildren(m) { return m ? [m.text].concat(m.href ? [' ', link(m.href, m.linkText || 'לפרטים')] : []) : []; }
+  function formMsg(key) {
+    const m = state.formMsg[key];
+    return h('p', { class: `api-result${m ? ` api-${m.kind}` : ''}`, id: `${key}-msg`, role: 'status', tabindex: '-1' }, msgChildren(m));
+  }
+  /* מעדכן במקום, בלי ציור מחדש, כדי לא למחוק את מה שבטופס */
+  function setFormMsg(key, m) {
+    state.formMsg[key] = m;
+    const el = document.getElementById(`${key}-msg`);
+    if (!el) return null;
+    el.className = `api-result api-${m.kind}`;
+    UI.clear(el).append(...msgChildren(m));
+    return el;
   }
 
   /* פרטי קשר: מוסתרים חלקית, וחשיפה מלאה בלחיצה */
@@ -308,6 +339,7 @@
       lastRole = r;
     }
     if (!state.path.length) { location.replace(`#/${DEFAULT_ROUTE[r]}`); return; }
+    if (reason === 'route') state.formMsg = {};
 
     // שמירת פוקוס בעדכון נתונים
     const active = document.activeElement;
@@ -447,7 +479,13 @@
     const chip = UI.chip(on ? 'ok' : 'idle', on ? 'מחובר לשרת' : 'סביבת הדגמה');
     UI.clear(host).append(can('n8n') ? h('a', { href: '#/n8n', class: 'api-conn-link' }, chip, h('span', { class: 'sr-only' }, ', להגדרות החיבור')) : chip);
   }
-  if (api) api.onChange(() => renderConn());
+  if (api) {
+    api.onChange(() => {
+      renderConn();
+      // החיבור נותק (כתובת או קוד נמחקו): בפעם הבאה שיתחברו, לוח הבקרה ייטען מהשרת מחדש
+      if (!serverConnected()) { state.dashLive = { status: 'idle', error: '' }; state.n8n.dash = null; }
+    });
+  }
 
   /* ================= מסכים ================= */
   const VIEWS = {};
@@ -484,6 +522,37 @@
       kpi('פניות פתוחות', UI.num(openTickets.length), `${UI.num(openTickets.filter((x) => x.status === 'open').length)} ממתינות לתשובה שלנו`, '#/tickets', 'לפניות', openTickets.some((x) => x.status === 'open') ? 'warn' : null),
       kpi('מלאי נמוך', UI.num(low.length), low.length ? `${UI.num(low.filter((p) => p.stock === 0).length)} אזלו · עד 3 יחידות במלאי` : 'כל המוצרים במלאי תקין', '#/products?low=1', 'למלאי', low.some((p) => p.stock === 0) ? 'bad' : null),
       kpi('משימות להיום', UI.num(dueTasks.length), overdue.length ? `${UI.num(overdue.length)} באיחור` : 'אין משימות באיחור', '#/tasks', 'למשימות', overdue.length ? 'bad' : null));
+
+    // חשבוניות פתוחות ולידים לפי סטטוס: מהשרת כשיש חיבור ותשובה תקינה, אחרת מהנתונים בדפדפן.
+    // התגית בכל כרטיס אומרת מאיפה המספרים. כל כרטיס מוצג רק למי שיש לו גישה למסך שלו
+    const connected = serverConnected();
+    const wantCards = can('documents') || can('leads');
+    if (wantCards && connected && !state.n8n.dash && state.dashLive.status === 'idle') loadLiveDash();
+    const cards = CC.dashCards({ connected, server: state.n8n.dash, local: { orders, leadCounts: LC.countByStatus(leads) }, statuses: LC.STATUSES });
+    const srcTag = (src) => (src === 'server' ? UI.chip('ok', 'חי מהשרת') : UI.chip('idle', 'נתוני הדגמה'));
+    const leadName = (s) => LC.STATUS_LABELS_HE[s] || (s === 'ללא' ? 'ללא סטטוס' : h('bdi', {}, s));
+    const invCard = can('documents') ? panel('חשבוניות פתוחות', h('div', { class: 'dash-card' },
+      h('p', { class: 'dash-value num' }, UI.num(cards.invoices.count), h('span', { class: 'sr-only' }, ' חשבוניות')),
+      h('p', { class: 'dash-money num' }, UI.money(cards.invoices.total)),
+      h('p', { class: 'hint' }, cards.invoices.count ? 'הופקו ועוד לא שולמו' : 'אין חשבוניות שממתינות לתשלום'),
+      h('a', { class: 'dash-link', href: '#/documents?status=unpaid' }, 'למסמכים', UI.icon('arrow'))), { action: srcTag(cards.invoices.source), cls: 'dash-panel' }) : null;
+    const leadsCard = can('leads') ? panel('לידים לפי סטטוס', h('div', { class: 'dash-card' },
+      h('ul', { class: 'api-counts', role: 'list' }, cards.leads.rows.map((x) => h('li', {}, h('span', {}, leadName(x.status)), h('strong', { class: 'num' }, UI.num(x.count))))),
+      h('p', { class: 'hint' }, `סה"כ ${UI.num(cards.leads.total)} לידים`),
+      h('a', { class: 'dash-link', href: '#/leads' }, 'ללידים', UI.icon('arrow'))), { action: srcTag(cards.leads.source), cls: 'dash-panel' }) : null;
+    let liveRow = null;
+    if (wantCards && connected) {
+      const L = state.dashLive;
+      const loading = L.status === 'loading';
+      const partial = state.n8n.dash && (cards.invoices.source === 'demo' || cards.leads.source === 'demo');
+      const msg = loading ? 'טוענים את המספרים מהשרת…'
+        : L.error ? `המספרים מהשרת לא נטענו: ${L.error}. מוצגים נתוני ההדגמה.`
+          : state.n8n.dash ? `נטען מהשרת${state.n8n.dashAt ? ` ב-${UI.dateTime(state.n8n.dashAt)}` : ''}.${partial ? ' חלק מהנתונים חסר בתשובה, ולכן כרטיס מסומן "נתוני הדגמה" מציג את הנתונים בדפדפן.' : ''}` : '';
+      const btn = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dash-live-btn', 'aria-busy': loading ? 'true' : null }, UI.icon('reset'), L.error ? 'ניסיון חוזר' : 'רענון מהשרת');
+      btn.addEventListener('click', () => loadLiveDash('#dash-live-btn'));
+      liveRow = h('div', { class: 'dash-live' }, h('p', { class: `api-result api-${loading ? 'idle' : L.error ? 'bad' : 'ok'}`, id: 'dash-live-msg', role: 'status' }, msg), btn);
+    }
+    const dashCards = invCard || leadsCard ? h('div', { class: 'stack' }, h('div', { class: 'two-col dash-cards' }, invCard, leadsCard), liveRow) : null;
 
     // מה פתוח עכשיו: לפי הצעד הבא
     const groupsDef = [
@@ -525,6 +594,7 @@
     main.append(h('div', { class: 'page' },
       pageHead(`שלום, ${roleName(r)}`, `${UI.date(new Date().toISOString())} · מה פתוח עכשיו, ומה הצעד הבא בכל דבר.`),
       kpis,
+      dashCards,
       panel('מה פתוח עכשיו', groups, { cls: 'panel-next' }),
       h('div', { class: 'two-col' },
         panel('משימות להיום', taskList, { count: dueTasks.length, action: link('#/tasks', 'כל המשימות') }),
@@ -536,6 +606,27 @@
   function autChip(status) {
     const [kind, label] = AUT_STATUS[status] || ['idle', status];
     return UI.chip(kind, label);
+  }
+
+  /* לוח הבקרה מהשרת (פעולת dashboard). נטען לבד פעם אחת כשנכנסים ללוח הבקרה עם חיבור, ושוב רק בכפתור.
+     בזמן טעינה או אחרי כשל הכרטיסים מציגים את הנתונים בדפדפן, עם התגית "נתוני הדגמה" */
+  async function loadLiveDash(focusSel) {
+    if (!api || state.dashLive.status === 'loading') return;
+    state.dashLive = { status: 'loading', error: '' };
+    if (focusSel) { state.focusAfter = focusSel; render('data'); }
+    let r;
+    try { r = await api.staffCall('dashboard'); } catch (error) { r = { ok: false, status: 'network', message: '' }; }
+    if (r.ok) {
+      state.n8n.dash = r;
+      state.n8n.dashAt = new Date().toISOString();
+      state.dashLive = { status: 'done', error: '' };
+    } else {
+      state.dashLive = { status: 'done', error: noDot(failText(r)) || 'תקלה בחיבור' };
+    }
+    if (state.path[0] === 'dashboard' && role()) {
+      if (focusSel) state.focusAfter = focusSel;
+      render('data');
+    }
   }
 
   /* ---------- הזמנות ---------- */
@@ -844,10 +935,50 @@
           td(last ? h('time', { datetime: last }, UI.date(last)) : '—'),
           td(c.marketing ? UI.chip('ok', 'מאשר/ת דיוור') : UI.chip('idle', 'לא מאשר/ת'))))));
     }
+
+    // לקוח חדש: תמיד נשמר בדפדפן, גם בחיבור לשרת, כי בשרת אין פעולה ליצירת לקוח (שם הכרטיס נפתח עם ההזמנה הראשונה)
+    const cmap = { name: 'cust-name', email: 'cust-email', phone: 'cust-phone', city: 'cust-city', company: 'cust-company' };
+    const cForm = h('form', { class: 'add-form', novalidate: true, 'aria-labelledby': 'customer-form-title' },
+      h('h2', { id: 'customer-form-title' }, 'לקוח חדש'),
+      h('p', { class: 'form-mode' }, UI.chip('idle', 'נשמר בדפדפן'),
+        h('span', {}, 'הלקוח נשמר במערכת בדפדפן הזה, גם כשיש חיבור לשרת. בשרת אין פעולה ליצירת לקוח: שם כרטיס לקוח נפתח עם ההזמנה הראשונה שלו, וליד עם אותו מייל מקושר אליו.')),
+      h('div', { class: 'form-grid' },
+        UI.field({ id: 'cust-name', name: 'name', label: 'שם מלא', maxlength: 80 }),
+        UI.field({ id: 'cust-email', name: 'email', label: 'מייל', type: 'email', dir: 'ltr', inputmode: 'email', maxlength: 120 }),
+        UI.field({ id: 'cust-phone', name: 'phone', label: 'טלפון', type: 'tel', dir: 'ltr', inputmode: 'tel', maxlength: 20 }),
+        UI.field({ id: 'cust-city', name: 'city', label: 'עיר', maxlength: 60 }),
+        UI.field({ id: 'cust-company', name: 'company', label: 'חברה', optional: true, maxlength: 80, help: 'עם שם חברה הלקוח נרשם כלקוח עסקי' })),
+      h('label', { class: 'check', for: 'cust-marketing' }, h('input', { type: 'checkbox', id: 'cust-marketing', name: 'marketing' }), 'הלקוח/ה אישר/ה לקבל דיוור שיווקי'),
+      formMsg('customer'),
+      h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-primary', type: 'submit', id: 'cust-save' }, UI.icon('plus'), 'שמירת הלקוח')));
+    cForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (state.pending.customer) return;
+      state.pending.customer = true;
+      try {
+        const val = (k) => cForm.querySelector(`#cust-${k}`).value;
+        const res = db.addCustomer({ name: val('name'), email: val('email'), phone: val('phone'), city: val('city'), company: val('company'), marketing: cForm.querySelector('#cust-marketing').checked });
+        if (!res.ok) {
+          setFormMsg('customer', res.existing
+            ? { kind: 'bad', text: `הלקוח לא נשמר: כבר יש לקוח עם המייל הזה (${res.existing.name}).`, href: `#/customers/${encodeURIComponent(res.existing.id)}`, linkText: 'לכרטיס הקיים' }
+            : { kind: 'bad', text: 'הלקוח לא נשמר. תקנו את השדות המסומנים ונסו שוב.' });
+          UI.showErrors(cForm, res.errors || {}, cmap);
+          return;
+        }
+        state.formMsg.customer = { kind: 'ok', text: `הלקוח ${res.customer.name} נשמר (${res.customer.id}).`, href: `#/customers/${encodeURIComponent(res.customer.id)}`, linkText: 'לכרטיס הלקוח' };
+        state.customers.q = '';
+        state.focusAfter = '#customer-msg';
+        render('data');
+      } finally {
+        state.pending.customer = false;
+      }
+    });
+
     main.append(h('div', { class: 'page' },
       pageHead('לקוחות', 'כרטיס לקוח נפתח אוטומטית בהזמנה הראשונה. מייל זהה מצטרף לכרטיס הקיים.'),
       h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' }, searchBox('customers-q', 'חיפוש לפי שם, מייל, חברה או עיר', state.customers.q, (v) => { state.customers.q = v; draw(); }))),
-      results));
+      results,
+      addPanel('customers', 'הוספת לקוח חדש', cForm)));
     draw();
   };
 
@@ -936,28 +1067,73 @@
       }
     }
 
-    // טופס הוספה
+    // טופס הוספה. בחיבור לשרת הליד נשלח לשרת (lead.create) ולא נשמר ברשימה שכאן. במצב הדגמה הוא נשמר בדפדפן בלבד
+    const toServer = serverConnected();
+    const lmap = { Name: 'lead-name', Email: 'lead-email', Phone: 'lead-phone', Company: 'lead-company', Interest: 'lead-interest', Source: 'lead-source' };
+    const submit = h('button', { class: 'btn btn-primary', type: 'submit', id: 'lead-save', disabled: state.pending.lead, 'aria-busy': state.pending.lead ? 'true' : null },
+      UI.icon('plus'), toServer ? 'שליחת הליד לשרת' : 'הוספת ליד');
     const form = h('form', { class: 'add-form', novalidate: true, 'aria-labelledby': 'lead-form-title' },
       h('h2', { id: 'lead-form-title' }, 'ליד חדש'),
+      toServer
+        ? h('p', { class: 'form-mode' }, UI.chip('ok', 'נשלח לשרת'), h('span', {}, 'הליד נשלח לשרת ולא נשמר ברשימה שכאן, שמציגה את נתוני ההדגמה. רואים אותו במסך "חיבור לשרת", ברשימת הלידים.'))
+        : h('p', { class: 'form-mode' }, UI.chip('idle', 'מצב הדגמה'), h('span', {}, 'אין חיבור לשרת, ולכן הליד נשמר בדפדפן הזה בלבד.')),
       h('div', { class: 'form-grid' },
-        UI.field({ id: 'lead-name', label: 'שם מלא', autocomplete: 'off' }),
-        UI.field({ id: 'lead-email', label: 'מייל', type: 'email', dir: 'ltr', inputmode: 'email' }),
-        UI.field({ id: 'lead-phone', label: 'טלפון', type: 'tel', dir: 'ltr', optional: true, inputmode: 'tel' }),
-        UI.field({ id: 'lead-company', label: 'חברה', optional: true }),
-        UI.field({ id: 'lead-interest', label: 'במה מתעניין/ת', optional: true }),
-        UI.field({ id: 'lead-source', label: 'מקור', type: 'select', value: 'Manual', options: LC.SOURCES.map((s) => ({ value: s, label: LEAD_SOURCE[s] || s })) })),
-      h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-primary', type: 'submit' }, UI.icon('plus'), 'הוספת ליד')));
+        UI.field({ id: 'lead-name', label: 'שם מלא', autocomplete: 'off', maxlength: 80 }),
+        UI.field({ id: 'lead-email', label: 'מייל', type: 'email', dir: 'ltr', inputmode: 'email', maxlength: 120 }),
+        UI.field({ id: 'lead-phone', label: 'טלפון', type: 'tel', dir: 'ltr', optional: true, inputmode: 'tel', maxlength: 30 }),
+        UI.field({ id: 'lead-company', label: 'חברה', optional: true, maxlength: 80 }),
+        UI.field({ id: 'lead-interest', label: 'במה מתעניין/ת', optional: !toServer, maxlength: 300 }),
+        // בשרת המקור נקבע לבד, ולכן הבחירה מוצגת רק במצב הדגמה
+        toServer ? null : UI.field({ id: 'lead-source', label: 'מקור', type: 'select', value: 'Manual', options: LC.SOURCES.map((s) => ({ value: s, label: LEAD_SOURCE[s] || s })) })),
+      formMsg('lead'),
+      h('div', { class: 'form-actions' }, submit));
+    /* אחרי await המסך אולי צויר מחדש: עובדים על הכפתור והטופס שמוצגים עכשיו */
+    const liveSubmit = () => document.getElementById('lead-save') || submit;
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const val = (k) => form.querySelector(`#lead-${k}`).value;
-      const res = await leadsStore.create({ Name: val('name'), Email: val('email'), Phone: val('phone'), Company: val('company'), Interest: val('interest'), Source: val('source'), Status: 'New' });
+      if (state.pending.lead) return;
+      const val = (k) => { const c = form.querySelector(`#lead-${k}`); return c ? c.value : ''; };
+      const input = { Name: val('name'), Email: val('email'), Phone: val('phone'), Company: val('company'), Interest: val('interest') };
+
+      if (toServer) {
+        const prep = CC.leadForServer(input, LC);
+        if (!prep.ok) {
+          setFormMsg('lead', { kind: 'bad', text: 'הליד לא נשלח. תקנו את השדות המסומנים.' });
+          UI.showErrors(form, prep.errors, lmap);
+          return;
+        }
+        UI.showErrors(form, {}, lmap);
+        state.pending.lead = true;
+        busyBtn(submit, true);
+        setFormMsg('lead', { kind: 'idle', text: 'שולחים את הליד לשרת…' });
+        let res;
+        try { res = await api.publicCall('lead.create', prep.payload); } catch (error) { res = { ok: false, status: 'network', message: '' }; }
+        state.pending.lead = false;
+        const out = CC.leadServerResult(res);
+        const btn = liveSubmit();
+        busyBtn(btn, false);
+        if (out.ok && btn.form) btn.form.reset();
+        const el = setFormMsg('lead', { kind: out.kind, text: out.text, href: out.ok && can('n8n') ? '#/n8n' : null, linkText: 'לחיבור לשרת' });
+        if (el) el.focus();
+        return;
+      }
+
+      state.pending.lead = true;
+      busyBtn(submit, true);
+      let res;
+      try { res = await leadsStore.create({ ...input, Source: val('source') || 'Manual', Status: 'New' }); } catch (error) { res = { ok: false, error: 'storage', message: 'השמירה נכשלה' }; }
+      state.pending.lead = false;
+      busyBtn(liveSubmit(), false);
       if (!res.ok) {
-        UI.showErrors(form, res.errors || {}, { Name: 'lead-name', Email: 'lead-email', Phone: 'lead-phone', Company: 'lead-company', Interest: 'lead-interest', Source: 'lead-source' });
-        if (res.error === 'storage') UI.toast(res.message, { kind: 'bad' });
+        const dup = res.duplicateOf ? 'כבר יש ברשימה ליד עם המייל הזה.' : '';
+        const el = setFormMsg('lead', { kind: 'bad', text: res.error === 'storage' ? `הליד לא נשמר: ${noDot(res.message)}.` : `הליד לא נשמר. ${dup || 'תקנו את השדות המסומנים ונסו שוב.'}` });
+        // הפוקוס עובר לשדה השגוי הראשון. בלי שדה שגוי (תקלת שמירה), להודעה עצמה
+        if (!UI.showErrors(liveSubmit().form || form, res.errors || {}, lmap) && el) el.focus();
         return;
       }
       await loadLeads();
       state.leads.q = '';
+      state.formMsg.lead = { kind: 'ok', text: `הליד ${res.lead.Name} נשמר ברשימה בדפדפן הזה.` };
       state.focusAfter = '#lead-name';
       render('data');
       UI.toast(`הליד ${res.lead.Name} נוסף`);
@@ -1513,7 +1689,7 @@
 
   async function n8nDashboard(btnId) {
     const r = await api.staffCall('dashboard');
-    if (r.ok) { state.n8n.dash = r; setMsg('check', 'ok', `מחובר. הנתונים נטענו מהשרת (${UI.dateTime(new Date().toISOString())}).`); } else setMsg('check', 'bad', failText(r));
+    if (r.ok) { state.n8n.dash = r; state.n8n.dashAt = new Date().toISOString(); state.dashLive = { status: 'done', error: '' }; setMsg('check', 'ok', `מחובר. הנתונים נטענו מהשרת (${UI.dateTime(state.n8n.dashAt)}).`); } else setMsg('check', 'bad', failText(r));
     state.focusAfter = btnId ? `#${btnId}` : null;
     render('data');
   }
@@ -1732,6 +1908,10 @@
 
   VIEWS.documents = function () {
     const D = state.documents;
+    // קישור מלוח הבקרה, למשל #/documents?status=unpaid. מצב לא מוכר לא נכנס לסינון
+    if (state.query.has('status')) { const s = state.query.get('status'); D.status = CC.DOC_STATUS[s] ? s : ''; }
+    if (state.query.toString()) history.replaceState(null, '', '#/documents');
+    state.query = new URLSearchParams();
     const docs = db.documents();
     const custs = customersById();
     const ym = todayIso().slice(0, 7);
@@ -1740,17 +1920,54 @@
     const credits = docs.filter((d) => Number(d.amount) < 0);
     const sum = (list) => list.reduce((n, d) => n + (Number(d.amount) || 0), 0);
     const kpi = (label, value, context, kind) => h('li', { class: `kpi${kind ? ` kpi-${kind}` : ''}` }, h('p', { class: 'kpi-label' }, label), h('p', { class: 'kpi-value num' }, value), context ? h('p', { class: 'kpi-context' }, context) : null);
-    const types = Array.from(new Set(['חשבונית מס-קבלה', 'חשבונית מס', 'חשבונית זיכוי'].concat(docs.map((d) => d.type))));
+
+    /* מצב כל מסמך מקומי לפי התשלום של ההזמנה שלו (שולם / לא שולם / זוכה) */
+    const payOf = {};
+    db.orders().forEach((o) => { payOf[o.id] = o.payment ? o.payment.status : ''; });
+    const localRows = CC.localDocRows(docs, (id) => payOf[id], (id) => (custs[id] || {}).name);
+    const st = api ? api.status() : null;
+    const ready = !!(st && st.configured && st.hasStaffKey);
+    const srvRows = ready && D.server && Array.isArray(D.server.rows) ? CC.serverDocRows(D.server.rows) : [];
+    const filtered = () => !!(D.q.trim() || D.type || D.status);
+    const clearBtn = () => h('button', {
+      type: 'button', class: 'btn btn-ghost btn-sm',
+      on: { click: () => { D.q = ''; D.type = ''; D.status = ''; state.focusAfter = '#docs-q'; render('data'); } },
+    }, 'ניקוי החיפוש והסינון');
+    const chipOf = (status) => { const s = CC.DOC_STATUS[status] || CC.DOC_STATUS.unknown; return UI.chip(s.kind, s.label); };
 
     const tableHost = h('div', {});
     const count = liveCount('');
+    const srvHost = h('div', { class: 'docs-srv' });
+    const srvCount = h('p', { class: 'hint' });
+    const drawServer = (shownSrv) => {
+      UI.clear(srvHost);
+      if (!D.server || !Array.isArray(D.server.rows)) return;
+      srvCount.textContent = srvRows.length ? `מוצגים ${UI.num(shownSrv.length)} מתוך ${UI.num(srvRows.length)} המסמכים שנטענו. החיפוש והסינון שלמעלה חלים גם על הרשימה הזאת.` : '';
+      if (!srvRows.length) { srvHost.append(empty('אין עדיין מסמכים בשרת', 'מסמך נוצר בשרת אחרי שתשלום על הזמנה מהאתר מאושר.')); return; }
+      if (!shownSrv.length) { srvHost.append(empty('אין מסמכים מהשרת בסינון הזה', 'נסו סוג, מצב או חיפוש אחר.', clearBtn())); return; }
+      const fields = ['InvoiceNumber', 'DocType', 'IssueDate', 'CustomerId', 'OrderId', 'Total', 'Status', 'PaymentStatus', 'PdfUrl'];
+      const labels = { InvoiceNumber: 'מספר', DocType: 'סוג', IssueDate: 'תאריך', CustomerId: 'לקוח', OrderId: 'הזמנה', Total: 'סכום', Status: 'מצב ההפקה', PaymentStatus: 'תשלום', PdfUrl: 'PDF' };
+      srvHost.append(table('מסמכים מהשרת', fields.map((f) => labels[f]), shownSrv.map(({ src: row }) => h('tr', {}, fields.map((f) => {
+        if (f === 'Total') return td(row.Total === undefined || row.Total === null || row.Total === '' ? '—' : UI.money(Number(row.Total)), 'num');
+        if (f === 'PaymentStatus') return td(row.PaymentStatus === 'Paid' ? 'שולם' : row.PaymentStatus === 'Unpaid' ? 'לא שולם' : cellValue(f, row[f]));
+        if (f === 'DocType') return td(row.DocType ? CC.docTypeLabel(row.DocType) : '—');
+        // קישור רק לכתובת https שהשרת שמר. בלי כתובת: עוד אין PDF
+        if (f === 'PdfUrl') {
+          return td(/^https:\/\//u.test(String(row.PdfUrl || ''))
+            ? h('a', { href: String(row.PdfUrl), target: '_blank', rel: 'noopener noreferrer' }, 'פתיחת ה-PDF', h('span', { class: 'sr-only' }, ` של מסמך ${String(row.InvoiceNumber || '')} (נפתח בלשונית חדשה)`))
+            : '—');
+        }
+        return td(cellValue(f, row[f]));
+      })))));
+    };
     const draw = () => {
-      const qq = D.q.trim().toLowerCase();
-      const shown = docs.filter((d) => (!D.type || d.type === D.type) && (!qq || [d.number, d.orderId, d.customerId, (custs[d.customerId] || {}).name].some((v) => String(v || '').toLowerCase().includes(qq))));
-      count.textContent = `${UI.num(shown.length)} מסמכים`;
+      const f = { q: D.q, type: D.type, status: D.status };
+      const shown = CC.filterDocs(localRows, f);
+      const shownSrv = CC.filterDocs(srvRows, f);
+      count.textContent = `${UI.num(shown.length)} מסמכים${srvRows.length ? ` בדפדפן · ${UI.num(shownSrv.length)} מסמכים מהשרת` : ''}`;
       UI.clear(tableHost);
       tableHost.append(shown.length
-        ? table('מסמכי מס', ['מספר', 'סוג', 'תאריך', 'הזמנה', 'לקוח', { label: 'סכום', end: true }, { label: 'פתיחה', sr: true }], shown.map((d) => {
+        ? table('מסמכי מס', ['מספר', 'סוג', 'תאריך', 'הזמנה', 'לקוח', 'מצב', { label: 'סכום', end: true }, { label: 'פתיחה', sr: true }], shown.map(({ src: d, status }) => {
           const c = custs[d.customerId];
           return h('tr', {},
             td(ltr(d.number, 'mono')),
@@ -1758,16 +1975,16 @@
             td(UI.date(d.issuedAt)),
             td(orderLink(d.orderId)),
             td(c ? link(`#/customers/${encodeURIComponent(c.id)}`, c.name) : ltr(d.customerId || '—', 'mono')),
+            td(chipOf(status)),
             td(UI.money(d.amount), 'end num'),
             td(h('a', { class: 'btn btn-ghost btn-sm', href: docHref(d), target: '_blank', rel: 'noopener' }, 'פתיחה', h('span', { class: 'sr-only' }, ` של מסמך ${d.number} (נפתח בלשונית חדשה)`))));
         }))
-        : empty('אין מסמכים בסינון הזה', docs.length ? 'נסו סוג אחר או חיפוש אחר.' : 'מסמך מס נוצר אוטומטית כשהתשלום על הזמנה מאושר.'));
+        : empty('אין מסמכים בסינון הזה', docs.length ? 'נסו סוג, מצב או חיפוש אחר.' : 'מסמך מס נוצר אוטומטית כשהתשלום על הזמנה מאושר.', docs.length && filtered() ? clearBtn() : null));
+      drawServer(shownSrv);
     };
     draw();
 
     /* מסמכים מהשרת */
-    const st = api ? api.status() : null;
-    const ready = !!(st && st.configured && st.hasStaffKey);
     let serverBody;
     if (!ready) {
       serverBody = h('div', { class: 'stack' },
@@ -1783,19 +2000,7 @@
         state.focusAfter = '#docs-load';
         render('data');
       });
-      let srvTable = null;
-      if (D.server && Array.isArray(D.server.rows)) {
-        const fields = ['InvoiceNumber', 'DocType', 'IssueDate', 'CustomerId', 'OrderId', 'Total', 'Status', 'PaymentStatus', 'PdfUrl'];
-        const labels = { InvoiceNumber: 'מספר', DocType: 'סוג', IssueDate: 'תאריך', CustomerId: 'לקוח', OrderId: 'הזמנה', Total: 'סכום', Status: 'מצב', PaymentStatus: 'תשלום', PdfUrl: 'PDF' };
-        srvTable = D.server.rows.length
-          ? table('מסמכים מהשרת', fields.map((f) => labels[f]), D.server.rows.map((row) => h('tr', {}, fields.map((f) => {
-            if (f === 'Total') return td(row.Total === undefined ? '—' : UI.money(Number(row.Total)), 'num');
-            if (f === 'PaymentStatus') return td(row.PaymentStatus === 'Paid' ? 'שולם' : row.PaymentStatus === 'Unpaid' ? 'לא שולם' : cellValue(f, row[f]));
-            return td(cellValue(f, row[f]));
-          }))))
-          : empty('אין עדיין מסמכים בשרת', 'מסמך נוצר בשרת אחרי שתשלום על הזמנה מהאתר מאושר.');
-      }
-      serverBody = h('div', { class: 'stack' }, h('div', { class: 'btn-row' }, loadBtn), docMsg(), srvTable);
+      serverBody = h('div', { class: 'stack' }, h('div', { class: 'btn-row' }, loadBtn), docMsg(), D.server ? srvCount : null, srvHost);
     }
 
     main.append(h('div', { class: 'page' },
@@ -1807,7 +2012,8 @@
         kpi('סכום כל המסמכים', UI.money(sum(docs)), 'כולל מע"מ, אחרי זיכויים')),
       h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' },
         searchBox('docs-q', 'חיפוש לפי מספר מסמך, הזמנה או לקוח', D.q, (v) => { D.q = v; draw(); }),
-        selectBox('docs-type', 'סוג מסמך', [{ value: '', label: 'כל הסוגים' }].concat(types.map((t) => ({ value: t, label: t }))), D.type, (v) => { D.type = v; draw(); }))),
+        selectBox('docs-type', 'סוג מסמך', [{ value: '', label: 'כל הסוגים' }].concat(CC.typeOptions(localRows.concat(srvRows), D.type)), D.type, (v) => { D.type = v; draw(); }),
+        selectBox('docs-status', 'מצב', [{ value: '', label: 'כל המצבים' }].concat(CC.statusOptions(localRows.concat(srvRows), D.status)), D.status, (v) => { D.status = v; draw(); }))),
       count,
       tableHost,
       panel('מסמכים שהשרת הפיק (PDF)', serverBody, { cls: 'panel-wide' })));

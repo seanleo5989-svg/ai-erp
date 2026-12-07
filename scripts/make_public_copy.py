@@ -2,7 +2,7 @@
 """AI-ERP · עותק נקי לריפו הציבורי של ההגשה.
 
 הרצה מתוך תיקיית ai-erp:
-    python scripts/make_public_copy.py                 בונה עותק ובודק אותו (ברירת מחדל: ~/ai-erp-public, מחוץ ל-OneDrive)
+    python scripts/make_public_copy.py                 בונה עותק ובודק אותו (ברירת מחדל: ~/ai-erp-public-next, מחוץ ל-OneDrive)
     python scripts/make_public_copy.py --out DIR       תיקיית יעד אחרת (חייבת להיות מחוץ לריפו)
     python scripts/make_public_copy.py --init          וגם יוצר בעותק ריפו git חדש עם קומיט אחד. בלי remote ובלי push
 
@@ -15,9 +15,11 @@
       התיקייה publish/ עצמה לא עולה.
     - TRIM מסיר ממסמכים שעולים כמו שהם שורות וסעיפים של מצב עבודה. כלל שלא מצא את הטקסט שלו
       עוצר את הבנייה, כדי ששינוי במסמך המקור לא ידליף בשקט.
+    - --force לא מוחק תיקייה עם ריפו שיש בו היסטוריה או remote (כמו העותק של הריפו הציבורי).
+    - קובץ מ-REQUIRED שחסר בעותק עוצר את הבנייה.
 
 הבדיקה עוצרת (קוד 1) אם בעותק נמצא: נתיב אישי, כתובת מייל אמיתית, כתובת ה-instance של n8n,
-כתובת אשכול Qdrant, מזהה Airtable אמיתי, token של בוט טלגרם או מפתח API. סריקת הסודות של
+כתובת אשכול Qdrant, מזהה Airtable אמיתי, token של בוט טלגרם, מפתח API או סימון של מידע חסר ("חסר" בתוך סוגריים מרובעים כפולים). סריקת הסודות של
 scripts/check_secrets.py רצה גם היא על העותק.
 את הדחיפה ל-GitHub והפיכת הריפו לציבורי עושים רק באישור של שון.
 """
@@ -37,7 +39,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # מחוץ ל-OneDrive: הסנכרון נועל קבצים, ו-git לא אוהב תיקייה מסונכרנת
-DEFAULT_OUT = Path.home() / "ai-erp-public"
+# תיקייה נפרדת מהעותק של הריפו הציבורי (~/ai-erp-public), כדי ש---force לא ימחק אותו
+DEFAULT_OUT = Path.home() / "ai-erp-public-next"
 
 
 def _force_remove(func, path, _exc):
@@ -82,6 +85,19 @@ KEEP = [".env.example"]
 
 # קובץ ב-publish/<נתיב> מחליף בעותק את <נתיב> (או נוסף, אם אין כזה)
 OVERLAY_DIR = "publish"
+
+# קבצים שה-README מפנה אליהם. אם אחד מהם חסר בעותק, הבנייה נעצרת
+REQUIRED = [
+    "README.md",
+    "docs/evaluation.md",
+    "docs/api-contract.md",
+    "docs/architecture.md",
+    "docs/decisions.md",
+    "docs/workflows.md",
+    "docs/service-bot.md",
+    "docs/manager-bot.md",
+    "templates/README.md",
+]
 
 # ניקוי מסמכים שעולים כמו שהם. לכל קובץ רשימת פעולות, לפי הסדר:
 #   ("intro", טקסט)        מחליף את מה שבין כותרת H1 לכותרת ## הראשונה
@@ -136,6 +152,8 @@ LEAKS = [
     ("מזהה Airtable אמיתי", re.compile(r"\b(?:app|tbl|fld|rec|viw)(?=[A-Za-z0-9]{14}\b)(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{14}\b")),
     ("token של בוט טלגרם", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b")),
     ("מפתח API", re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[a-f0-9]{20,}|ghp_[A-Za-z0-9]{30,})")),
+    # לא דליפה, אבל אסור בעותק: סימון של מידע שעוד חסר
+    ("סימון של מידע חסר שלא הושלם", re.compile(r"\[\[חסר")),
 ]
 # הבדיקות של הסורק עצמו מכילות דוגמאות בדויות של דליפות, בכוונה
 SCAN_SKIP = {"tests/test_make_public_copy.py"}
@@ -239,6 +257,18 @@ def scan_dir(out: Path) -> list[tuple[str, int, str, str]]:
     return found
 
 
+def guard_existing_repo(out: Path) -> None:
+    """לא מוחקים ריפו עם היסטוריה (למשל העותק של הריפו הציבורי). עותק שנבנה כאן מכיל לכל היותר קומיט אחד, בלי remote."""
+    if not (out / ".git").exists():
+        return
+    count = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=out, capture_output=True, text=True)
+    commits = int(count.stdout.strip()) if count.returncode == 0 and count.stdout.strip().isdigit() else 0
+    remotes = subprocess.run(["git", "remote"], cwd=out, capture_output=True, text=True).stdout.strip()
+    if commits > 1 or remotes:
+        raise SystemExit("❌ ב-" + str(out) + " יש ריפו עם היסטוריה (" + str(commits) + " קומיטים"
+                         + (", remote" if remotes else "") + "). לא מוחקים אותו. בונים לתיקייה נפרדת: --out ~/ai-erp-public-next")
+
+
 def build(out: Path, force: bool) -> list[str]:
     out = out.resolve()
     if out == ROOT or ROOT in out.parents:
@@ -246,6 +276,7 @@ def build(out: Path, force: bool) -> list[str]:
     if out.exists() and any(out.iterdir()):
         if not force:
             raise SystemExit("❌ התיקייה " + str(out) + " לא ריקה. מוסיפים --force כדי לבנות אותה מחדש")
+        guard_existing_repo(out)
         shutil.rmtree(out, onexc=_force_remove)
     out.mkdir(parents=True, exist_ok=True)
     raw = subprocess.run(["git", "archive", "--format=tar", "HEAD"], cwd=ROOT, capture_output=True, check=True).stdout
@@ -276,6 +307,9 @@ def build(out: Path, force: bool) -> list[str]:
             files[path] = apply_trim(path, files[path].decode("utf-8")).encode("utf-8")
         except ValueError as e:
             raise SystemExit("❌ " + str(e)) from None
+    missing = [p for p in REQUIRED if p not in files]
+    if missing:
+        raise SystemExit("❌ חסרים בעותק קבצים שה-README מפנה אליהם: " + ", ".join(missing))
     for name, data in files.items():
         target = out / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -329,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     if secrets_rc:
         print("❌ סריקת הסודות נכשלה על העותק")
         return 1
-    print("✅ העותק נקי: אין נתיבים אישיים, מיילים, כתובות חשבון, מזהים אמיתיים או מפתחות")
+    print("✅ העותק נקי: אין נתיבים אישיים, מיילים, כתובות חשבון, מזהים אמיתיים, מפתחות או סימונים של מידע חסר")
     if args.init:
         commit_once(out)
     return 0

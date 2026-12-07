@@ -98,6 +98,26 @@ test('placeOrder: same email joins the existing customer (no duplicate card)', (
   assert.equal(db.customers().length, count);
 });
 
+test('placeOrder: every browser gets its own SE block, so two new browsers never start on the same number', () => {
+  // אם כל דפדפן חדש מתחיל מאותו SE, WF13 דוחה את ההזמנה הראשונה של כל מבקר חדש כ-conflict
+  const make = (r) => StoreDb.createStoreDb({ data: DATA, storage: memory(), now: () => new Date(FIXED), random: () => r });
+  const a = make(0.1).placeOrder(GOOD);
+  const b = make(0.7).placeOrder(GOOD);
+  assert.equal(a.ok && b.ok, true);
+  assert.notEqual(a.order.id, b.order.id);
+  for (const id of [a.order.id, b.order.id]) assert.match(id, /^SE-\d{6,7}$/u, 'WF13 accepts SE-0000 to SE-0000000');
+  const seedMax = Math.max(...makeDb().orders().map((o) => Number(o.id.replace(/\D/gu, ''))));
+  assert.ok(Number(a.order.id.slice(3)) > seedMax, 'new numbers never reuse the demo orders');
+  // the next order in the same browser continues the same block
+  const db = make(0.5);
+  const first = db.placeOrder(GOOD).order.id;
+  const second = db.placeOrder({ ...GOOD, email: 'second@example.com' }).order.id;
+  assert.equal(Number(second.slice(3)), Number(first.slice(3)) + 1);
+  // the highest block still fits in 7 digits
+  const top = make(0.999999).placeOrder(GOOD).order.id;
+  assert.match(top, /^SE-\d{7}$/u);
+});
+
 test('placeOrder: repeated requestId returns the same order (idempotent)', () => {
   const db = makeDb();
   const a = db.placeOrder({ ...GOOD, requestId: 'req-1' });
@@ -293,4 +313,54 @@ test('export/import: no password hashes in the file, bad files change nothing, i
   assert.equal(db.product('SE-LT-1001').stock, JSON.parse(before).products.find((p) => p.sku === 'SE-LT-1001').stock);
   assert.equal(db.restoreBackup().ok, true, 'restore can be undone');
   assert.equal(db.product('SE-LT-1001').stock, 3);
+});
+
+test('addCustomer: a new customer from the CRM form, normalised, B2C or B2B by company, saved and kept after reload', () => {
+  const storage = memory();
+  const db = makeDb(storage);
+  const before = db.customers().length;
+  const r = db.addCustomer({ name: '  רונית   אברהם ', email: ' Ronit.A@Example.CO.IL ', phone: '+972 54 765 4321', city: ' באר  שבע ', marketing: true });
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.match(r.customer.id, /^CUST-\d{4}$/u);
+  assert.equal(r.customer.name, 'רונית אברהם');
+  assert.equal(r.customer.email, 'ronit.a@example.co.il');
+  assert.equal(r.customer.phone, '054-765-4321');
+  assert.equal(r.customer.city, 'באר שבע');
+  assert.equal(r.customer.type, 'B2C');
+  assert.equal(r.customer.company, undefined);
+  assert.equal(r.customer.marketing, true);
+  assert.equal(r.customer.marketingAt, FIXED.toISOString());
+  assert.equal(r.customer.since, FIXED.toISOString());
+  assert.equal(db.customers().length, before + 1);
+  assert.ok(!db.customers().some((c, i, all) => all.findIndex((x) => x.id === c.id) !== i), 'ids stay unique');
+
+  const b2b = db.addCustomer({ name: 'אבי שרון', email: 'avi@firm.example.com', phone: '03-5551234', city: 'תל אביב', company: " שרון   ושות' " });
+  assert.equal(b2b.ok, true, JSON.stringify(b2b.errors));
+  assert.equal(b2b.customer.type, 'B2B');
+  assert.equal(b2b.customer.company, "שרון ושות'");
+  assert.equal(b2b.customer.marketing, false);
+  assert.equal(b2b.customer.marketingAt, null);
+  assert.notEqual(b2b.customer.id, r.customer.id);
+
+  const again = makeDb(storage);
+  assert.ok(again.customer(r.customer.id), 'kept after reload');
+  assert.equal(again.customer(b2b.customer.id).company, "שרון ושות'");
+});
+
+test('addCustomer: bad fields and a duplicate email change nothing', () => {
+  const db = makeDb();
+  const before = JSON.stringify(db.customers());
+  const bad = db.addCustomer({ name: 'א', email: 'not-an-email', phone: '123', city: '', company: 'x'.repeat(81) });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(Object.keys(bad.errors).sort(), ['city', 'company', 'email', 'phone', 'name'].sort());
+  assert.equal(db.addCustomer({ name: 'x'.repeat(81), email: 'long@example.com', phone: '050-1234567', city: 'חיפה' }).errors.name !== undefined, true);
+  assert.equal(db.addCustomer({ name: 'ארוך', email: `${'a'.repeat(115)}@example.com`, phone: '050-1234567', city: 'חיפה' }).errors.email !== undefined, true);
+  assert.equal(db.addCustomer(null).ok, false);
+
+  const taken = db.customers()[0];
+  const dup = db.addCustomer({ name: 'מישהו אחר', email: ` ${taken.email.toUpperCase()} `, phone: '050-1234567', city: 'חיפה' });
+  assert.equal(dup.ok, false);
+  assert.ok(dup.errors.email);
+  assert.equal(dup.existing.id, taken.id);
+  assert.equal(JSON.stringify(db.customers()), before, 'nothing was saved');
 });

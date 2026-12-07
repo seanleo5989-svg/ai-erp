@@ -27,6 +27,9 @@ const ORIGINS = 'http://127.0.0.1:8795,http://localhost:8795,https://seanleo5989
 const respondHeaders = { entries: [{ name: 'Cache-Control', value: 'no-store' }, { name: 'X-Content-Type-Options', value: 'nosniff' }] };
 const routeOpts = { caseSensitive: true, leftValue: '', typeValidation: 'strict' };
 const trueOpts = { caseSensitive: true, leftValue: '', typeValidation: 'loose' };
+// B6 (R51): כל 11 צמתי הכתיבה ל-Airtable. 2 ניסיונות בהפרש 2 שניות, ואז היציאה האדומה
+// ← "כשל בשמירה": תשובת 503 קצרה בעברית (בלי פרטים פנימיים) ורשומה ב-ErrorLog
+const writeSafety = { retryOnFail: true, maxTries: 2, waitBetweenTries: 2000, onError: 'continueErrorOutput' };
 
 /* =================== 📥 Webhook ציבורי: ai-erp-public =================== */
 
@@ -181,7 +184,7 @@ const createCustomer = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'יצירת לקוח',
+    name: 'יצירת לקוח', ...writeSafety,
     position: [2020, 60],
     parameters: {
       resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tCustomers,
@@ -211,7 +214,7 @@ const createOrder = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'יצירת הזמנה',
+    name: 'יצירת הזמנה', ...writeSafety,
     position: [2240, 220],
     parameters: {
       resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tOrders,
@@ -319,7 +322,7 @@ const writeMarker = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'כתיבת סימון התשלום',
+    name: 'כתיבת סימון התשלום', ...writeSafety,
     position: [1800, 480],
     parameters: {
       resource: 'record', operation: 'update', authentication: 'airtableOAuth2Api', base: atBase, table: tOrders,
@@ -363,7 +366,7 @@ const markPaid = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'סימון ההזמנה Paid',
+    name: 'סימון ההזמנה Paid', ...writeSafety,
     position: [2680, 420],
     parameters: {
       resource: 'record', operation: 'update', authentication: 'airtableOAuth2Api', base: atBase, table: tOrders,
@@ -388,7 +391,7 @@ const createDraft = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'טיוטה ב-Invoices',
+    name: 'טיוטה ב-Invoices', ...writeSafety,
     position: [3120, 360],
     parameters: {
       resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tInvoices,
@@ -434,7 +437,7 @@ const logPayIssue = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'רישום ב-ErrorLog',
+    name: 'רישום ב-ErrorLog', ...writeSafety,
     position: [1800, 680],
     parameters: {
       resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tErrorLog,
@@ -463,7 +466,7 @@ const payTask = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'משימה לבדיקת התשלום',
+    name: 'משימה לבדיקת התשלום', ...writeSafety,
     position: [2020, 680],
     parameters: {
       resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tTasks,
@@ -735,7 +738,7 @@ const manualDraft = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'טיוטת מסמך ידנית',
+    name: 'טיוטת מסמך ידנית', ...writeSafety,
     position: [1140, 1700],
     parameters: {
       resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tInvoices,
@@ -831,7 +834,7 @@ const stUpdate = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'עדכון סטטוס ההזמנה',
+    name: 'עדכון סטטוס ההזמנה', ...writeSafety,
     position: [1800, 1900],
     parameters: {
       resource: 'record', operation: 'update', authentication: 'airtableOAuth2Api', base: atBase, table: tOrders,
@@ -856,7 +859,7 @@ const stDraft = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'טיוטה מאישור תשלום ידני',
+    name: 'טיוטה מאישור תשלום ידני', ...writeSafety,
     position: [2240, 1840],
     parameters: {
       resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tInvoices,
@@ -903,7 +906,7 @@ const taskUpdate = node({
   type: 'n8n-nodes-base.airtable',
   version: 2.2,
   config: {
-    name: 'עדכון משימה',
+    name: 'עדכון משימה', ...writeSafety,
     position: [700, 2120],
     parameters: {
       resource: 'record', operation: 'update', authentication: 'airtableOAuth2Api', base: atBase, table: tTasks,
@@ -932,12 +935,53 @@ const replyTask = node({
   },
 });
 
+/* ----- B6: כשל בשמירה ל-Airtable (אחרי 2 ניסיונות) ----- */
+// אותו קוד בשני הצמתים (workflows/src/wf13-write-error.js). הרשומה ב-ErrorLog לא חוסמת: אם גם היא נכשלת, התשובה כבר יצאה
+const writeErrorSample = [{ httpStatus: 503, response: { ok: false, status: 'unavailable', error: 'write_failed', message: 'לא הצלחנו לשמור את ההזמנה במערכת כרגע. היא שמורה אצלך בדפדפן, ותישלח שוב אוטומטית.' }, errorLog: { Summary: 'כשל בשמירה ל-Airtable: יצירת הזמנה', Workflow: 'WF13 API לאפליקציה', Node: 'יצירת הזמנה', Message: 'פעולה: order.create. rate limit', RecordRef: 'ORD-0018', Severity: 'High', Status: 'Open' } }];
+const writeErrorCode = (name, position) => node({
+  type: 'n8n-nodes-base.code',
+  version: 2,
+  config: { name, position, parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: __CODE_WRITE_ERROR__ } },
+  output: writeErrorSample,
+});
+const writeErrorLog = (name, position) => node({
+  type: 'n8n-nodes-base.airtable',
+  version: 2.2,
+  config: {
+    name, position, onError: 'continueRegularOutput',
+    parameters: {
+      resource: 'record', operation: 'create', authentication: 'airtableOAuth2Api', base: atBase, table: tErrorLog,
+      columns: {
+        mappingMode: 'defineBelow',
+        value: {
+          Summary: expr('{{ $json.errorLog.Summary }}'),
+          Workflow: expr('{{ $workflow.name }}'),
+          Node: expr('{{ $json.errorLog.Node }}'),
+          Message: expr('{{ $json.errorLog.Message }}'),
+          RecordRef: expr('{{ $json.errorLog.RecordRef }}'),
+          Severity: 'High',
+          Status: 'Open',
+        },
+        matchingColumns: [],
+        schema: sErrorLog,
+      },
+      options: { typecast: true },
+    },
+    credentials: atCred,
+  },
+  output: [{ id: 'recERRL0000000002', fields: { Status: 'Open' } }],
+});
+const writeErrorWeb = writeErrorCode('כשל בשמירה (אתר)', [2944, 1424]);
+const logWriteErrorWeb = writeErrorLog('רישום הכשל (אתר)', [3168, 1424]);
+const writeErrorStaff = writeErrorCode('כשל בשמירה (צוות)', [2048, 3824]);
+const logWriteErrorStaff = writeErrorLog('רישום הכשל (צוות)', [2272, 3824]);
+
 /* =================== הערות על הקנבס =================== */
 
 const noteMain = sticky('## WF13 · ה-API של האפליקציה\nשני Webhooks (POST, JSON), כל אחד עם צומת תשובה משלו.\n**ai-erp-public**: החנות והטופס. בלי סוד, כי לאתר אין שרת. ההגנה: בדיקת מבנה ואורך, רשימת מקורות (CORS), ומגבלת קצב לכל IP.\n**ai-erp-staff**: מערכת הצוות. כותרת x-aierp-key (credential "AI-ERP · קוד צוות"). הקוד נשמר בדפדפן רק לזמן הלשונית.\n**לא מפרסמים** עד ששון מאשר. מחירים תמיד מ-Products, אף פעם לא מהדפדפן.\nהקוד של צמתי ה-Code: workflows/src/wf13-*.js, נבדק ב-tests/wf13-*.test.js.', [webPublic, checkPublic, routePublic, webStaff, checkStaff, routeStaff], { color: 4 });
 const notePublic = sticky('## 📥 מהאתר\nליד ← WF3. הזמנה ← חישוב מחדש, לקוח לפי מייל, ORD הבא, ואותו SE פעמיים מחזיר את הקיימת.\nתשלום (הדמיה) ← סכום באגורות, רק מ-New, סימון PAY:<txId> ב-Notes וקריאה חוזרת, Paid וטיוטה ב-Invoices (WF1 אוסף).\nמעקב ← רק כשהמייל והמספר שייכים זה לזה. צ\'אט ← "מוח השירות" (WF5b). העברה לנציג: המוח פותח משימה בעצמו, כאן לא פותחים שנייה.', [leadToWf3, allProducts, computeOrder, payOrder, checkPayment, trackOrder, serviceBrain], { color: 5 });
 const noteStaff = sticky('## 📝 מהצוות\nלוח בקרה (R42), רשימה מטבלה עם שדות מותרים בלבד (ב-Tasks אפשר לסנן Type, ריק = Sales), טיוטת מסמך ידנית (R27, לא להזמנה שבוטלה או זוכתה), שינוי סטטוס הזמנה במעברים מותרים בלבד, ועדכון משימה.\nאישור תשלום ידני (New→Paid) יוצר גם טיוטת מסמך, כמו תשלום מהחנות.', [dashInvoices, listTable, manualDraft, stOrder, stCheck, taskUpdate], { color: 5 });
-const noteGuard = sticky('## ❗ גבולות\npayment.confirmed מהדפדפן הוא הדמיה בלבד: מי שיודע מספר הזמנה ומייל יכול לסמן אותה כשולמה. בעסק אמיתי ההודעה מגיעה מספק הסליקה, חתומה, לשרת. לא מהדפדפן.\nמגבלת הקצב נשמרת רק בהרצות אמיתיות. שתי הזמנות באותה שנייה עלולות לקבל אותו ORD: מתאים להדגמה, לא לעומס.\nכל שגיאה חוזרת כ-JSON קצר בעברית, בלי פרטים פנימיים. כשל באמצע עובר ל-WF-ERR.', [checkPayment, writeMarker, rereadOrder, verifyMarker, logPayIssue], { color: 3 });
+const noteGuard = sticky('## ❗ גבולות\npayment.confirmed מהדפדפן הוא הדמיה בלבד: מי שיודע מספר הזמנה ומייל יכול לסמן אותה כשולמה. בעסק אמיתי ההודעה מגיעה מספק הסליקה, חתומה, לשרת. לא מהדפדפן.\nמגבלת הקצב נשמרת רק בהרצות אמיתיות. שתי הזמנות באותה שנייה עלולות לקבל אותו ORD: מתאים להדגמה, לא לעומס.\nכל שגיאה חוזרת כ-JSON קצר בעברית, בלי פרטים פנימיים. כשל בשמירה ל-Airtable: 2 ניסיונות, ואז 503 ורשומה ב-ErrorLog.', [checkPayment, writeMarker, rereadOrder, verifyMarker, logPayIssue], { color: 3 });
 
 export default workflow('ai-erp-wf13', "AI-ERP · WF13 API לאפליקציה (חנות, צוות וצ'אט)")
   .add(webPublic)
@@ -982,6 +1026,26 @@ export default workflow('ai-erp-wf13', "AI-ERP · WF13 API לאפליקציה (�
     .onCase(5, taskUpdate.to(replyTask).to(respondStaff)))
   .add(replyStatus)
   .to(respondStaff)
+  // B6: היציאה האדומה של 11 צמתי הכתיבה ← תשובת 503 בעברית + רשומה ב-ErrorLog
+  .add(createCustomer.onError(writeErrorWeb))
+  .add(createOrder.onError(writeErrorWeb))
+  .add(writeMarker.onError(writeErrorWeb))
+  .add(markPaid.onError(writeErrorWeb))
+  .add(createDraft.onError(writeErrorWeb))
+  .add(logPayIssue.onError(writeErrorWeb))
+  .add(payTask.onError(writeErrorWeb))
+  .add(writeErrorWeb)
+  .to(respondWeb)
+  .add(writeErrorWeb)
+  .to(logWriteErrorWeb)
+  .add(manualDraft.onError(writeErrorStaff))
+  .add(stUpdate.onError(writeErrorStaff))
+  .add(stDraft.onError(writeErrorStaff))
+  .add(taskUpdate.onError(writeErrorStaff))
+  .add(writeErrorStaff)
+  .to(respondStaff)
+  .add(writeErrorStaff)
+  .to(logWriteErrorStaff)
   .add(noteMain)
   .add(notePublic)
   .add(noteStaff)

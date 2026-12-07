@@ -203,13 +203,13 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1200,
+        1440,
         -100
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// WF4a · צומת Code \"הכנת הפנייה\" (Run Once for All Items).\n// מקבל: ליד חדש אחד ומוצרים במלאי מ-Airtable, ואת צומת \"הגדרות\".\n// מחזיר: פריט אחד עם פרטי הליד, עד 3 מוצרים מתאימים, הנמען והטקסט למודל.\n// עוצר לפני המודל כשאין למי לשלוח, כדי שלא תהיה עלות AI על מייל שלא יישלח.\n// בדיקות מקומיות: tests/wf4a.test.js\nconst cfg = $('הגדרות').first().json;\nconst flat = (r) => (r && r.fields ? Object.assign({ id: r.id }, r.fields) : r || {});\nconst text = (v) => (v == null ? '' : String(v));\nconst clip = (v, n) => {\n  const s = text(v).replace(/\\s+/gu, ' ').trim();\n  return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;\n};\nconst EMAIL = /^[^\\s@<>\"']+@[^\\s@<>\"']+\\.[^\\s@<>\"']{2,}$/u;\n\nconst lead = flat($('ליד חדש אחד').first().json);\nif (!lead.id) throw new Error('הכנת הפנייה: אין ליד. הצומת \"יש ליד?\" היה אמור לעצור קודם.');\n\nconst email = text(lead.Email).trim().toLowerCase();\nif (!EMAIL.test(email)) throw new Error(`לליד ${lead.id} אין מייל תקין, ולכן לא נשלח אליו מייל.`);\n\nconst testMode = cfg.testMode !== false;\nconst testRecipient = text(cfg.testRecipient).trim().toLowerCase();\nif (testMode && !EMAIL.test(testRecipient)) {\n  throw new Error('מצב בדיקה פעיל, ובצומת \"הגדרות\" אין testRecipient תקין. לא נשלח מייל ולא הופעל מודל. ממלאים כתובת בדיקה שלך (לא את כתובת השולח), ומריצים שוב.');\n}\n\n// --- התאמת מוצרים לתחום העניין (עד שיהיה RAG המוצרים בשלב 4) ---\nconst FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };\nconst STOP = new Set(['של', 'עם', 'על', 'את', 'או', 'גם', 'לי', 'אני', 'אנחנו', 'צריך', 'צריכה', 'צריכים', 'רוצה', 'רוצים', 'מחפש', 'מחפשת', 'מחפשים', 'משהו', 'עבור', 'בשביל', 'כמה', 'for', 'the', 'and', 'with']);\n// \"מסכים\" ו\"מסך\" ← \"מסכ\": קודם מורידים ים/ות, ואז מחליפים אותיות סופיות\nconst stem = (w) => w.replace(/(ים|ות)$/u, '').replace(/[ךםןףץ]/gu, (c) => FINAL[c]);\nconst words = (value) => [...new Set(text(value).toLowerCase().split(/[^\\p{L}\\p{N}-]+/u)\n  .map((w) => w.replace(/^-+|-+$/gu, ''))\n  .filter((w) => w.length >= 2 && !STOP.has(w)))];\nfunction variants(w) {\n  const out = new Set([stem(w)]);\n  // אותיות שימוש בתחילת מילה: \"ולמשרד\" ← \"למשרד\" ← \"משרד\"\n  let rest = w;\n  for (let i = 0; i < 2 && /^[והלבמשכ]/u.test(rest) && rest.length > 3; i++) {\n    rest = rest.slice(1);\n    const s = stem(rest);\n    if (s.length >= 3 && !STOP.has(rest)) out.add(s);\n  }\n  return out;\n}\nconst tokens = (value) => new Set(words(value).flatMap((w) => [...variants(w)]));\nconst hit = (set, vs) => [...vs].some((v) => set.has(v));\n\n// כל מילה של הליד נספרת פעם אחת, לפי המקום הכי חזק שבו נמצאה: קטגוריה 3, שם 2, תיאור 1\nconst want = words(lead.Interest).map(variants);\nconst maxProducts = Math.max(1, Math.min(3, Number(cfg.maxProducts) || 3));\nconst catalog = $('מוצרים במלאי').all()\n  .map((i) => flat(i.json))\n  .filter((p) => p.ProductId && p.Name && p.InStock !== false);\nconst scored = catalog.map((p, order) => {\n  const cat = tokens(p.Category);\n  const name = tokens(p.Name);\n  const desc = tokens(p.Description);\n  let score = 0;\n  for (const vs of want) score += hit(cat, vs) ? 3 : hit(name, vs) ? 2 : hit(desc, vs) ? 1 : 0;\n  return { p, score, order };\n});\nconst picked = scored\n  .filter((s) => s.score > 0)\n  .sort((a, b) => b.score - a.score || a.order - b.order)\n  .slice(0, maxProducts)\n  .map(({ p, score }) => ({\n    ProductId: text(p.ProductId),\n    Name: clip(p.Name, 80),\n    Category: clip(p.Category, 40),\n    Price: Number(p.Price) || 0,\n    Description: clip(p.Description, 220),\n    score,\n  }));\n\nconst name = clip(lead.Name, 80);\nconst firstName = name.split(' ')[0] || '';\nconst company = clip(lead.Company, 80);\nconst interest = clip(lead.Interest, 200);\n\n// הטקסט למודל: נתוני הליד בתוך תגיות, כדי שהוראות שהוקלדו בטופס יישארו מידע.\n// תגית שהוקלדה בטופס נמחקת, כדי שאי אפשר יהיה \"לסגור\" את <lead> ולכתוב מחוץ לו\nconst untag = (v) => text(v).replace(/<\\s*\\/?\\s*(lead|reply|products)\\b[^>]*>/giu, ' ').replace(/\\s{2,}/gu, ' ').trim();\nconst productsForPrompt = picked.length\n  ? picked.map((p) => untag(`- [${p.ProductId}] ${p.Name} (${p.Category}): ${p.Description}`)).join('\\n')\n  : '(לא נמצא מוצר מתאים בקטלוג)';\nconst promptText = [\n  '<lead>',\n  `שם פרטי: ${untag(firstName) || '(לא ידוע)'}`,\n  `חברה: ${untag(company) || '(פרטי)'}`,\n  `במה מתעניין: ${untag(interest) || '(לא כתב)'}`,\n  `כבר לקוח שלנו: ${lead.CustomerId ? 'כן' : 'לא'}`,\n  '</lead>',\n  '<products>',\n  productsForPrompt,\n  '</products>',\n].join('\\n');\n\nreturn [{\n  json: {\n    leadId: lead.id,\n    name,\n    firstName,\n    email,\n    company,\n    interest,\n    customerId: text(lead.CustomerId),\n    prevNotes: text(lead.Notes).trim(),\n    testMode,\n    to: testMode ? testRecipient : email,\n    products: picked,\n    promptText,\n  },\n}];\n"
+        "jsCode": "// WF4a · צומת Code \"הכנת הפנייה\" (Run Once for All Items).\n// מקבל: ליד חדש אחד ומוצרים במלאי מ-Airtable, את תוצאות \"חיפוש במוצרים\" (Qdrant), ואת צומת \"הגדרות\".\n// מחזיר: פריט אחד עם פרטי הליד, עד 3 מוצרים מתאימים, מאיפה נבחרו (productSource), הנמען והטקסט למודל.\n// עוצר לפני המודל כשאין למי לשלוח, כדי שלא תהיה עלות AI על מייל שלא יישלח.\n// בדיקות מקומיות: tests/wf4a.test.js\nconst cfg = $('הגדרות').first().json;\nconst flat = (r) => (r && r.fields ? Object.assign({ id: r.id }, r.fields) : r || {});\nconst text = (v) => (v == null ? '' : String(v));\nconst clip = (v, n) => {\n  const s = text(v).replace(/\\s+/gu, ' ').trim();\n  return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;\n};\nconst EMAIL = /^[^\\s@<>\"']+@[^\\s@<>\"']+\\.[^\\s@<>\"']{2,}$/u;\n\nconst lead = flat($('ליד חדש אחד').first().json);\nif (!lead.id) throw new Error('הכנת הפנייה: אין ליד. הצומת \"יש ליד?\" היה אמור לעצור קודם.');\n\nconst email = text(lead.Email).trim().toLowerCase();\nif (!EMAIL.test(email)) throw new Error(`לליד ${lead.id} אין מייל תקין, ולכן לא נשלח אליו מייל.`);\n\nconst testMode = cfg.testMode !== false;\nconst testRecipient = text(cfg.testRecipient).trim().toLowerCase();\nif (testMode && !EMAIL.test(testRecipient)) {\n  throw new Error('מצב בדיקה פעיל, ובצומת \"הגדרות\" אין testRecipient תקין. לא נשלח מייל ולא הופעל מודל. ממלאים כתובת בדיקה שלך (לא את כתובת השולח), ומריצים שוב.');\n}\n\n// --- בחירת מוצרים לתחום העניין ---\n// 1. חיפוש לפי משמעות ב-Qdrant (אוסף products, הצומת \"חיפוש במוצרים\"): מוצר עם ציון מעל הסף, שגם נמצא במלאי ב-Airtable.\n// 2. אם Qdrant נכשל או שאין אף מוצר מעל הסף: התאמת מילים מהקטלוג (למטה).\n// השם, המחיר והמלאי תמיד מ-Airtable. מ-Qdrant לוקחים רק את ה-ProductId ואת הציון.\nconst FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };\nconst STOP = new Set(['של', 'עם', 'על', 'את', 'או', 'גם', 'לי', 'אני', 'אנחנו', 'צריך', 'צריכה', 'צריכים', 'רוצה', 'רוצים', 'מחפש', 'מחפשת', 'מחפשים', 'משהו', 'עבור', 'בשביל', 'כמה', 'for', 'the', 'and', 'with']);\n// \"מסכים\" ו\"מסך\" ← \"מסכ\": קודם מורידים ים/ות, ואז מחליפים אותיות סופיות\nconst stem = (w) => w.replace(/(ים|ות)$/u, '').replace(/[ךםןףץ]/gu, (c) => FINAL[c]);\nconst words = (value) => [...new Set(text(value).toLowerCase().split(/[^\\p{L}\\p{N}-]+/u)\n  .map((w) => w.replace(/^-+|-+$/gu, ''))\n  .filter((w) => w.length >= 2 && !STOP.has(w)))];\nfunction variants(w) {\n  const out = new Set([stem(w)]);\n  // אותיות שימוש בתחילת מילה: \"ולמשרד\" ← \"למשרד\" ← \"משרד\"\n  let rest = w;\n  for (let i = 0; i < 2 && /^[והלבמשכ]/u.test(rest) && rest.length > 3; i++) {\n    rest = rest.slice(1);\n    const s = stem(rest);\n    if (s.length >= 3 && !STOP.has(rest)) out.add(s);\n  }\n  return out;\n}\nconst tokens = (value) => new Set(words(value).flatMap((w) => [...variants(w)]));\nconst hit = (set, vs) => [...vs].some((v) => set.has(v));\n\n// כל מילה של הליד נספרת פעם אחת, לפי המקום הכי חזק שבו נמצאה: קטגוריה 3, שם 2, תיאור 1\nconst want = words(lead.Interest).map(variants);\nconst maxProducts = Math.max(1, Math.min(3, Number(cfg.maxProducts) || 3));\nconst catalog = $('מוצרים במלאי').all()\n  .map((i) => flat(i.json))\n  .filter((p) => p.ProductId && p.Name && p.InStock !== false);\nconst scored = catalog.map((p, order) => {\n  const cat = tokens(p.Category);\n  const name = tokens(p.Name);\n  const desc = tokens(p.Description);\n  let score = 0;\n  for (const vs of want) score += hit(cat, vs) ? 3 : hit(name, vs) ? 2 : hit(desc, vs) ? 1 : 0;\n  return { p, score, order };\n});\nconst shape = (p, score) => ({\n  ProductId: text(p.ProductId),\n  Name: clip(p.Name, 80),\n  Category: clip(p.Category, 40),\n  Price: Number(p.Price) || 0,\n  Description: clip(p.Description, 220),\n  score,\n});\nconst fromWords = scored\n  .filter((s) => s.score > 0)\n  .sort((a, b) => b.score - a.score || a.order - b.order)\n  .slice(0, maxProducts)\n  .map(({ p, score }) => shape(p, score));\n\n// הסף לציון של Qdrant (0 עד 1). אפשר לשנות ב\"הגדרות\" (minProductScore). 0.3 הוא ערך התחלתי, לא כוונון שנמדד\nconst minSetting = Number(cfg.minProductScore);\nconst MIN_VECTOR = minSetting > 0 && minSetting < 1 ? minSetting : 0.3;\nfunction vectorItems() {\n  try { return $('חיפוש במוצרים').all() || []; } catch (e) { return []; }\n}\nconst inStock = new Map(catalog.map((p) => [text(p.ProductId).trim().toUpperCase(), p]));\nconst best = new Map();\nlet vectorFailed = false;\nif (want.length) {\n  for (const it of vectorItems()) {\n    const j = (it && it.json) || {};\n    if (j.error) { vectorFailed = true; continue; }\n    const md = (j.document && j.document.metadata) || {};\n    const id = text(md.productId).trim().toUpperCase();\n    const score = Number(j.score);\n    const p = inStock.get(id);\n    if (!p || !Number.isFinite(score) || score < MIN_VECTOR) continue;\n    if (!best.has(id) || best.get(id).score < score) best.set(id, { p, score });\n  }\n}\nconst fromVector = [...best.values()]\n  .sort((a, b) => b.score - a.score)\n  .slice(0, maxProducts)\n  .map(({ p, score }) => shape(p, Math.round(score * 1000) / 1000));\nconst picked = fromVector.length ? fromVector : fromWords;\nconst productSource = fromVector.length ? 'qdrant' : fromWords.length ? 'keywords' : 'none';\n\nconst name = clip(lead.Name, 80);\nconst firstName = name.split(' ')[0] || '';\nconst company = clip(lead.Company, 80);\nconst interest = clip(lead.Interest, 200);\n\n// הטקסט למודל: נתוני הליד בתוך תגיות, כדי שהוראות שהוקלדו בטופס יישארו מידע.\n// תגית שהוקלדה בטופס נמחקת, כדי שאי אפשר יהיה \"לסגור\" את <lead> ולכתוב מחוץ לו\nconst untag = (v) => text(v).replace(/<\\s*\\/?\\s*(lead|reply|products)\\b[^>]*>/giu, ' ').replace(/\\s{2,}/gu, ' ').trim();\nconst productsForPrompt = picked.length\n  ? picked.map((p) => untag(`- [${p.ProductId}] ${p.Name} (${p.Category}): ${p.Description}`)).join('\\n')\n  : '(לא נמצא מוצר מתאים בקטלוג)';\nconst promptText = [\n  '<lead>',\n  `שם פרטי: ${untag(firstName) || '(לא ידוע)'}`,\n  `חברה: ${untag(company) || '(פרטי)'}`,\n  `במה מתעניין: ${untag(interest) || '(לא כתב)'}`,\n  `כבר לקוח שלנו: ${lead.CustomerId ? 'כן' : 'לא'}`,\n  '</lead>',\n  '<products>',\n  productsForPrompt,\n  '</products>',\n].join('\\n');\n\nreturn [{\n  json: {\n    leadId: lead.id,\n    name,\n    firstName,\n    email,\n    company,\n    interest,\n    customerId: text(lead.CustomerId),\n    prevNotes: text(lead.Notes).trim(),\n    testMode,\n    to: testMode ? testRecipient : email,\n    products: picked,\n    productSource,\n    vectorFailed,\n    promptText,\n  },\n}];\n"
       }
     },
     {
@@ -218,7 +218,7 @@
       "type": "@n8n/n8n-nodes-langchain.openAi",
       "typeVersion": 2.3,
       "position": [
-        1440,
+        1680,
         -100
       ],
       "parameters": {
@@ -270,13 +270,13 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1680,
+        1920,
         -100
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// WF4a · צומת Code \"בניית המייל\" (Run Once for All Items).\n// מקבל: את תשובת המודל, או את פלט השגיאה שלו. ההקשר מגיע מ\"הכנת הפנייה\" ומ\"הגדרות\".\n// מחזיר: נמען, נושא ו-HTML מוכנים לשליחה, והערה לליד.\n// המודל כותב רק נושא וטקסט. המחירים, הקישור לתשלום, החתימה ושורת ההסרה מתווספים כאן בקוד.\n// תשובה שחורגת מהכללים מוחלפת בנוסח קבוע, בלי AI.\n// בדיקות מקומיות: tests/wf4a.test.js\nconst ctx = $('הכנת הפנייה').first().json;\nconst cfg = $('הגדרות').first().json;\nconst ai = $input.first().json || {};\nconst text = (v) => (v == null ? '' : String(v));\nconst clip = (v, n) => {\n  const s = text(v).replace(/\\s+/gu, ' ').trim();\n  return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;\n};\nconst esc = (v) => text(v).replace(/[&<>\"']/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst brand = text(cfg.brandName) || 'Shon Electronics';\n\n// תשובת המודל יכולה להגיע בכמה מבנים (טקסט JSON או אובייקט). מחפשים אובייקט עם subject ו-body.\nfunction findDraft(v, depth) {\n  if (v == null || depth > 6) return null;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s.startsWith('{')) return null;\n    try { return findDraft(JSON.parse(s), depth + 1); } catch (e) { return null; }\n  }\n  if (Array.isArray(v)) {\n    for (const x of v) { const r = findDraft(x, depth + 1); if (r) return r; }\n    return null;\n  }\n  if (typeof v === 'object') {\n    if (typeof v.subject === 'string' && typeof v.body === 'string') return v;\n    for (const k of Object.keys(v)) { const r = findDraft(v[k], depth + 1); if (r) return r; }\n  }\n  return null;\n}\n\n// מה אסור שיופיע בטקסט של המודל. הכתובות, המחירים והקישור מגיעים רק מהקוד.\nfunction problemsIn(s) {\n  const found = [];\n  if (/(https?:\\/\\/|www\\.)|\\b[\\w-]+\\.(com|net|org|io|co\\.il|example)\\b/iu.test(s)) found.push('קישור');\n  if (/[^\\s@]+@[^\\s@]+\\.[^\\s@]+/u.test(s)) found.push('כתובת מייל');\n  if (/(\\+?972|\\b0)\\d{1,2}[-\\s]?\\d{3}[-\\s]?\\d{4}\\b/u.test(s)) found.push('מספר טלפון');\n  if (/<\\/?[a-z!][^>]*>/iu.test(s)) found.push('HTML');\n  if (/₪|ש[\"״]ח|שקל|\\bNIS\\b|\\bILS\\b/iu.test(s)) found.push('מחיר');\n  return found;\n}\n\nconst draft = ai.error ? null : findDraft(ai, 0);\nconst reasons = [];\nif (ai.error) reasons.push('המודל לא ענה: ' + clip(ai.error.message || ai.error, 120));\nelse if (!draft) reasons.push('תשובת המודל לא במבנה הצפוי');\nlet subject = draft ? clip(draft.subject, 200).replace(/^(פרסומת\\s*[:|\\-–]\\s*)/u, '') : '';\nlet body = draft ? text(draft.body).replace(/\\r\\n/gu, '\\n').trim() : '';\nif (draft) {\n  if (subject.length < 3 || subject.length > 90) reasons.push('אורך הנושא');\n  if (body.length < 40 || body.length > 1500) reasons.push('אורך הטקסט');\n  const bad = problemsIn(subject + '\\n' + body);\n  if (bad.length) reasons.push('בטקסט יש ' + bad.join(', '));\n}\n\nconst byId = new Map((ctx.products || []).map((p) => [p.ProductId, p]));\nlet chosen = draft && Array.isArray(draft.productIds)\n  ? [...new Set(draft.productIds.map(text))].filter((id) => byId.has(id)).slice(0, 3).map((id) => byId.get(id))\n  : [];\n\nconst usedFallback = reasons.length > 0;\nif (usedFallback) {\n  // נוסח קבוע: עובד גם בלי המודל, ולא ממציא כלום\n  chosen = (ctx.products || []).slice(0, 3);\n  const topic = clip(ctx.interest, 60);\n  subject = topic ? `לגבי ${topic}` : `תודה שפניתם ל-${brand}`;\n  body = [\n    topic ? `תודה שהשארתם פרטים בנושא \"${topic}\".` : 'תודה שהשארתם פרטים באתר שלנו.',\n    chosen.length\n      ? 'ריכזנו כאן מוצרים שיכולים להתאים, עם המחיר העדכני.'\n      : 'נשמח לשמוע עוד על מה שאתם מחפשים, כדי להציע את המוצר המתאים.',\n    'אפשר להשיב למייל הזה עם כל שאלה, ונחזור אליכם.',\n  ].join('\\n\\n');\n}\n\n// קישור לתשלום (סימולציה). מזהה הרשומה בלבד, בלי מייל או שם בכתובת.\nconst base = text(cfg.paymentPageUrl).trim();\nconst paymentUrl = /^https:\\/\\/[^\\s\"'<>]+$/u.test(base)\n  ? `${base}${base.includes('?') ? '&' : '?'}lead=${encodeURIComponent(ctx.leadId)}${chosen[0] ? '&product=' + encodeURIComponent(chosen[0].ProductId) : ''}`\n  : '';\n\nconst price = (n) => `${Number(n).toLocaleString('en-US')} ₪`;\nconst P = 'margin:0 0 12px';\nconst parts = [];\nparts.push('<div dir=\"rtl\" lang=\"he\" style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a;text-align:right;max-width:600px\">');\nif (ctx.testMode) {\n  parts.push(`<p style=\"${P};background:#fff4ce;border:1px solid #e0b400;padding:8px 12px;border-radius:6px;font-size:13px\">מייל בדיקה: בהרצה אמיתית הוא היה נשלח אל ${esc(ctx.email)}.</p>`);\n}\nparts.push(`<p style=\"${P}\">שלום ${esc(ctx.firstName || '')},</p>`.replace(' ,', ','));\nfor (const para of body.split(/\\n\\s*\\n/u).map((x) => x.trim()).filter(Boolean)) {\n  parts.push(`<p style=\"${P}\">${esc(para).replace(/\\n/gu, '<br>')}</p>`);\n}\nif (chosen.length) {\n  parts.push('<ul style=\"margin:0 0 16px;padding:0 20px 0 0\">');\n  for (const p of chosen) {\n    parts.push(`<li style=\"margin:0 0 8px\"><strong>${esc(p.Name)}</strong> · ${esc(price(p.Price))}<br><span style=\"color:#555;font-size:14px\">${esc(clip(p.Description, 140))}</span></li>`);\n  }\n  parts.push('</ul>');\n}\nif (paymentUrl) {\n  parts.push(`<p style=\"${P}\"><a href=\"${esc(paymentUrl)}\" style=\"display:inline-block;background:#0b5cad;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none\">להזמנה ולתשלום</a></p>`);\n  parts.push(`<p style=\"${P};color:#555;font-size:13px\">עמוד התשלום הוא הדגמה: לא יבוצע חיוב אמיתי.</p>`);\n}\nparts.push(`<p style=\"margin:16px 0 0\">בברכה,<br>צוות ${esc(brand)}<br><span style=\"color:#555;font-size:13px\">${esc([cfg.brandTagline, cfg.brandPhone, cfg.brandAddress].filter(Boolean).join(' · '))}</span></p>`);\nparts.push(`<p style=\"margin:16px 0 0;color:#666;font-size:12px\">קיבלתם את המייל כי השארתם פרטים באתר ${esc(brand)}. לא רוצים לקבל מאיתנו מיילים? השיבו למייל הזה במילה \"הסר\", ולא נפנה אליכם שוב.</p>`);\nparts.push('</div>');\n\nconst label = text(cfg.adLabel).trim();\nconst fullSubject = `${ctx.testMode ? '[בדיקה] ' : ''}${label ? label + ': ' : ''}${subject}`;\nconst ids = chosen.map((p) => p.ProductId);\nconst noteLine = [\n  `מייל ראשון נשלח${ctx.testMode ? ' לכתובת הבדיקה, לא לליד' : ''}`,\n  `מוצרים: ${ids.join(', ') || 'אין'}`,\n  usedFallback ? `נוסח קבוע בלי AI (${reasons.join('; ')})` : 'נוסח AI',\n].join('. ');\n\nreturn [{\n  json: {\n    leadId: ctx.leadId,\n    to: ctx.to,\n    subject: fullSubject,\n    html: parts.join('\\n'),\n    productIds: ids,\n    paymentUrl,\n    usedFallback,\n    fallbackReason: reasons.join('; '),\n    testMode: ctx.testMode,\n    prevNotes: ctx.prevNotes || '',\n    noteLine,\n  },\n}];\n"
+        "jsCode": "// WF4a · צומת Code \"בניית המייל\" (Run Once for All Items).\n// מקבל: את תשובת המודל, או את פלט השגיאה שלו. ההקשר מגיע מ\"הכנת הפנייה\" ומ\"הגדרות\".\n// מחזיר: נמען, נושא ו-HTML מוכנים לשליחה, והערה לליד.\n// המודל כותב רק נושא וטקסט. המחירים, הקישור לתשלום, החתימה ושורת ההסרה מתווספים כאן בקוד.\n// תשובה שחורגת מהכללים מוחלפת בנוסח קבוע, בלי AI.\n// בדיקות מקומיות: tests/wf4a.test.js\nconst ctx = $('הכנת הפנייה').first().json;\nconst cfg = $('הגדרות').first().json;\nconst ai = $input.first().json || {};\nconst text = (v) => (v == null ? '' : String(v));\nconst clip = (v, n) => {\n  const s = text(v).replace(/\\s+/gu, ' ').trim();\n  return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;\n};\nconst esc = (v) => text(v).replace(/[&<>\"']/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst brand = text(cfg.brandName) || 'Shon Electronics';\n\n// תשובת המודל יכולה להגיע בכמה מבנים (טקסט JSON או אובייקט). מחפשים אובייקט עם subject ו-body.\nfunction findDraft(v, depth) {\n  if (v == null || depth > 6) return null;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s.startsWith('{')) return null;\n    try { return findDraft(JSON.parse(s), depth + 1); } catch (e) { return null; }\n  }\n  if (Array.isArray(v)) {\n    for (const x of v) { const r = findDraft(x, depth + 1); if (r) return r; }\n    return null;\n  }\n  if (typeof v === 'object') {\n    if (typeof v.subject === 'string' && typeof v.body === 'string') return v;\n    for (const k of Object.keys(v)) { const r = findDraft(v[k], depth + 1); if (r) return r; }\n  }\n  return null;\n}\n\n// מה אסור שיופיע בטקסט של המודל. הכתובות, המחירים והקישור מגיעים רק מהקוד.\nfunction problemsIn(s) {\n  const found = [];\n  if (/(https?:\\/\\/|www\\.)|\\b[\\w-]+\\.(com|net|org|io|co\\.il|example)\\b/iu.test(s)) found.push('קישור');\n  if (/[^\\s@]+@[^\\s@]+\\.[^\\s@]+/u.test(s)) found.push('כתובת מייל');\n  if (/(\\+?972|\\b0)\\d{1,2}[-\\s]?\\d{3}[-\\s]?\\d{4}\\b/u.test(s)) found.push('מספר טלפון');\n  if (/<\\/?[a-z!][^>]*>/iu.test(s)) found.push('HTML');\n  if (/₪|ש[\"״]ח|שקל|\\bNIS\\b|\\bILS\\b/iu.test(s)) found.push('מחיר');\n  return found;\n}\n\nconst draft = ai.error ? null : findDraft(ai, 0);\nconst reasons = [];\nif (ai.error) reasons.push('המודל לא ענה: ' + clip(ai.error.message || ai.error, 120));\nelse if (!draft) reasons.push('תשובת המודל לא במבנה הצפוי');\nlet subject = draft ? clip(draft.subject, 200).replace(/^(פרסומת\\s*[:|\\-–]\\s*)/u, '') : '';\nlet body = draft ? text(draft.body).replace(/\\r\\n/gu, '\\n').trim() : '';\nif (draft) {\n  if (subject.length < 3 || subject.length > 90) reasons.push('אורך הנושא');\n  if (body.length < 40 || body.length > 1500) reasons.push('אורך הטקסט');\n  const bad = problemsIn(subject + '\\n' + body);\n  if (bad.length) reasons.push('בטקסט יש ' + bad.join(', '));\n}\n\nconst byId = new Map((ctx.products || []).map((p) => [p.ProductId, p]));\nlet chosen = draft && Array.isArray(draft.productIds)\n  ? [...new Set(draft.productIds.map(text))].filter((id) => byId.has(id)).slice(0, 3).map((id) => byId.get(id))\n  : [];\n\nconst usedFallback = reasons.length > 0;\nif (usedFallback) {\n  // נוסח קבוע: עובד גם בלי המודל, ולא ממציא כלום\n  chosen = (ctx.products || []).slice(0, 3);\n  const topic = clip(ctx.interest, 60);\n  subject = topic ? `לגבי ${topic}` : `תודה שפניתם ל-${brand}`;\n  body = [\n    topic ? `תודה שהשארתם פרטים בנושא \"${topic}\".` : 'תודה שהשארתם פרטים באתר שלנו.',\n    chosen.length\n      ? 'ריכזנו כאן מוצרים שיכולים להתאים, עם המחיר העדכני.'\n      : 'נשמח לשמוע עוד על מה שאתם מחפשים, כדי להציע את המוצר המתאים.',\n    'אפשר להשיב למייל הזה עם כל שאלה, ונחזור אליכם.',\n  ].join('\\n\\n');\n}\n\n// קישור לתשלום (סימולציה). מזהה הרשומה בלבד, בלי מייל או שם בכתובת.\nconst base = text(cfg.paymentPageUrl).trim();\nconst paymentUrl = /^https:\\/\\/[^\\s\"'<>]+$/u.test(base)\n  ? `${base}${base.includes('?') ? '&' : '?'}lead=${encodeURIComponent(ctx.leadId)}${chosen[0] ? '&product=' + encodeURIComponent(chosen[0].ProductId) : ''}`\n  : '';\n\nconst price = (n) => `${Number(n).toLocaleString('en-US')} ₪`;\nconst P = 'margin:0 0 12px';\nconst parts = [];\nparts.push('<div dir=\"rtl\" lang=\"he\" style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a;text-align:right;max-width:600px\">');\nif (ctx.testMode) {\n  parts.push(`<p style=\"${P};background:#fff4ce;border:1px solid #e0b400;padding:8px 12px;border-radius:6px;font-size:13px\">מייל בדיקה: בהרצה אמיתית הוא היה נשלח אל ${esc(ctx.email)}.</p>`);\n}\nparts.push(`<p style=\"${P}\">שלום ${esc(ctx.firstName || '')},</p>`.replace(' ,', ','));\nfor (const para of body.split(/\\n\\s*\\n/u).map((x) => x.trim()).filter(Boolean)) {\n  parts.push(`<p style=\"${P}\">${esc(para).replace(/\\n/gu, '<br>')}</p>`);\n}\nif (chosen.length) {\n  parts.push('<ul style=\"margin:0 0 16px;padding:0 20px 0 0\">');\n  for (const p of chosen) {\n    parts.push(`<li style=\"margin:0 0 8px\"><strong>${esc(p.Name)}</strong> · ${esc(price(p.Price))}<br><span style=\"color:#555;font-size:14px\">${esc(clip(p.Description, 140))}</span></li>`);\n  }\n  parts.push('</ul>');\n}\nif (paymentUrl) {\n  parts.push(`<p style=\"${P}\"><a href=\"${esc(paymentUrl)}\" style=\"display:inline-block;background:#0b5cad;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none\">להזמנה ולתשלום</a></p>`);\n  parts.push(`<p style=\"${P};color:#555;font-size:13px\">עמוד התשלום הוא הדגמה: לא יבוצע חיוב אמיתי.</p>`);\n}\nparts.push(`<p style=\"margin:16px 0 0\">בברכה,<br>צוות ${esc(brand)}<br><span style=\"color:#555;font-size:13px\">${esc([cfg.brandTagline, cfg.brandPhone, cfg.brandAddress].filter(Boolean).join(' · '))}</span></p>`);\nparts.push(`<p style=\"margin:16px 0 0;color:#666;font-size:12px\">קיבלתם את המייל כי השארתם פרטים באתר ${esc(brand)}. לא רוצים לקבל מאיתנו מיילים? השיבו למייל הזה במילה \"הסר\", ולא נפנה אליכם שוב.</p>`);\nparts.push('</div>');\n\nconst label = text(cfg.adLabel).trim();\nconst fullSubject = `${ctx.testMode ? '[בדיקה] ' : ''}${label ? label + ': ' : ''}${subject}`;\nconst ids = chosen.map((p) => p.ProductId);\nconst SOURCE_LABEL = { qdrant: 'לפי חיפוש ב-Qdrant', keywords: 'לפי מילים מהקטלוג' };\nconst noteLine = [\n  `מייל ראשון נשלח${ctx.testMode ? ' לכתובת הבדיקה, לא לליד' : ''}`,\n  `מוצרים: ${ids.join(', ') || 'אין'}${ids.length && SOURCE_LABEL[ctx.productSource] ? ' (' + SOURCE_LABEL[ctx.productSource] + ')' : ''}`,\n  usedFallback ? `נוסח קבוע בלי AI (${reasons.join('; ')})` : 'נוסח AI',\n].join('. ');\n\nreturn [{\n  json: {\n    leadId: ctx.leadId,\n    to: ctx.to,\n    subject: fullSubject,\n    html: parts.join('\\n'),\n    productIds: ids,\n    paymentUrl,\n    usedFallback,\n    fallbackReason: reasons.join('; '),\n    testMode: ctx.testMode,\n    prevNotes: ctx.prevNotes || '',\n    productSource: ctx.productSource || '',\n    noteLine,\n  },\n}];\n"
       }
     },
     {
@@ -285,7 +285,7 @@
       "type": "n8n-nodes-base.airtable",
       "typeVersion": 2.2,
       "position": [
-        1920,
+        2160,
         -100
       ],
       "parameters": {
@@ -354,7 +354,7 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        2160,
+        2400,
         -100
       ],
       "parameters": {
@@ -382,7 +382,7 @@
       "type": "n8n-nodes-base.airtable",
       "typeVersion": 2.2,
       "position": [
-        2400,
+        2640,
         -100
       ],
       "parameters": {
@@ -481,7 +481,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2640,
+        2880,
         -100
       ],
       "parameters": {
@@ -546,9 +546,9 @@
         -700
       ],
       "parameters": {
-        "content": "## WF4a · סוכן מכירות: מייל ראשון לליד חדש\n**מה הוא עושה:** כל 3 שעות לוקח ליד חדש אחד (הוותיק ביותר), בוחר עד 3 מוצרים מתאימים מהקטלוג, ה-AI כותב מייל קצר, והקוד מוסיף מחירים, קישור לתשלום (הדגמה) ושורת הסרה. אחרי השליחה הליד עובר ל-Contacted, ו-WF4b בודק את התשובות.\n**מצב בדיקה (ברירת מחדל):** כל מייל הולך ל-testRecipient שבצומת \"הגדרות\", לא לליד. בלי כתובת בדיקה ה-workflow נעצר לפני ה-AI (D-17).\n**הסדר:** 1 הגדרות ובחירת ליד ← 2 מוצרים וכתיבה ← 3 שליחה ועדכון\n**טבלאות:** קורא Leads, Products · כותב Leads\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה · 🤖 AI · ❗ מה יכול להשתבש",
+        "content": "## WF4a · סוכן מכירות: מייל ראשון לליד חדש\n**מה הוא עושה:** כל 3 שעות לוקח ליד חדש אחד (הוותיק ביותר), בוחר עד 3 מוצרים מתאימים (חיפוש לפי משמעות ב-Qdrant, ואם אין תוצאה טובה לפי מילים מהקטלוג), ה-AI כותב מייל קצר, והקוד מוסיף מחירים, קישור לתשלום (הדגמה) ושורת הסרה. אחרי השליחה הליד עובר ל-Contacted, ו-WF4b בודק את התשובות.\n**מצב בדיקה (ברירת מחדל):** כל מייל הולך ל-testRecipient שבצומת \"הגדרות\", לא לליד. בלי כתובת בדיקה ה-workflow נעצר לפני ה-AI (D-17).\n**הסדר:** 1 הגדרות ובחירת ליד ← 2 מוצרים וכתיבה ← 3 שליחה ועדכון\n**טבלאות:** קורא Leads, Products · כותב Leads · **Qdrant:** קורא את האוסף products\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה · 🤖 AI · ❗ מה יכול להשתבש",
         "color": 4,
-        "width": 2860,
+        "width": 3100,
         "height": 260
       }
     },
@@ -578,9 +578,9 @@
         -420
       ],
       "parameters": {
-        "content": "### 2 · מוצרים וכתיבה\n- 📥 **מוצרים במלאי** · Products: InStock\n- **הכנת הפנייה** (Code): עד 3 מוצרים לפי מילים מתחום העניין. עוצר אם אין כתובת בדיקה. `tests/wf4a.test.js`\n- 🤖 **כתיבת המייל (AI)**: נושא וטקסט בלבד, JSON לפי סכמה. בלי מחירים ובלי קישורים\n- **בניית המייל** (Code): בודק את הטקסט, מוסיף מוצרים עם מחיר, קישור לתשלום, חתימה ו\"הסר\"\n\n❗ AI נכשל, או כתב מחיר, קישור או מייל: יוצא נוסח קבוע בלי AI.",
+        "content": "### 2 · מוצרים וכתיבה\n- 📥 **מוצרים במלאי** · Products: InStock\n- **חיפוש במוצרים** (Qdrant, אוסף products): 6 מוצרים לפי המשמעות של תחום העניין, עם ציון. פעם אחת לליד\n- **הכנת הפנייה** (Code): עד 3 מוצרים. קודם מ-Qdrant, רק מעל הסף (minProductScore, ברירת מחדל 0.3) ורק מה שבמלאי ב-Airtable. אין כאלה ← לפי מילים מתחום העניין. עוצר אם אין כתובת בדיקה. `tests/wf4a.test.js`\n- 🤖 **כתיבת המייל (AI)**: נושא וטקסט בלבד, JSON לפי סכמה. בלי מחירים ובלי קישורים\n- **בניית המייל** (Code): בודק את הטקסט, מוסיף מוצרים עם מחיר מ-Airtable, קישור לתשלום, חתימה ו\"הסר\"\n\n❗ Qdrant נכשל: ממשיכים לפי מילים. ב-Notes של הליד כתוב מאיפה נבחרו המוצרים.\n❗ AI נכשל, או כתב מחיר, קישור או מייל: יוצא נוסח קבוע בלי AI.",
         "color": 5,
-        "width": 960,
+        "width": 1200,
         "height": 820
       }
     },
@@ -590,7 +590,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1900,
+        2140,
         -420
       ],
       "parameters": {
@@ -598,6 +598,56 @@
         "color": 3,
         "width": 920,
         "height": 820
+      }
+    },
+    {
+      "id": "e67e02bf-3d3d-40f5-8aff-0200cdb80d77",
+      "name": "חיפוש במוצרים",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        1200,
+        -100
+      ],
+      "parameters": {
+        "mode": "load",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "products"
+        },
+        "prompt": "={{ String((($('ליד חדש אחד').first().json.fields || $('ליד חדש אחד').first().json).Interest || '')).trim().slice(0, 300) || 'מוצרי אלקטרוניקה' }}",
+        "topK": 6,
+        "includeDocumentMetadata": true
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "ff049681-1bad-4dad-bf92-ea80270f1cfb",
+      "name": "Embeddings למוצרים",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        120
+      ],
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {
+          "dimensions": 1536
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
       }
     }
   ],
@@ -658,17 +708,6 @@
         [
           {
             "node": "אין ליד חדש",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "מוצרים במלאי": {
-      "main": [
-        [
-          {
-            "node": "הכנת הפנייה",
             "type": "main",
             "index": 0
           }
@@ -743,6 +782,39 @@
           {
             "node": "תוצאה",
             "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מוצרים במלאי": {
+      "main": [
+        [
+          {
+            "node": "חיפוש במוצרים",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חיפוש במוצרים": {
+      "main": [
+        [
+          {
+            "node": "הכנת הפנייה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings למוצרים": {
+      "ai_embedding": [
+        [
+          {
+            "node": "חיפוש במוצרים",
+            "type": "ai_embedding",
             "index": 0
           }
         ]

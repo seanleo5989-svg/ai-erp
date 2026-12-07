@@ -394,6 +394,27 @@ dialog.confirm p { color: var(--ink-2); }
 .api-split h3 { font-size: var(--fs-sm); font-weight: 700; margin-block-end: var(--sp-2); }
 .api-counts { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; font-size: var(--fs-sm); }
 .api-counts li { display: flex; justify-content: space-between; gap: var(--sp-3); padding-block-end: .3rem; border-block-end: 1px solid var(--line); }
+/* תשובה לא ברורה מהשרת (למשל אין תשובה בזמן): לא הצלחה ולא כישלון */
+.api-warn { background: var(--warn-bg); border-color: var(--warn-line); }
+.api-warn::before { background: var(--warn); border-radius: 1px; transform: rotate(45deg); }
+
+/* ---------- לוח הבקרה: חשבוניות פתוחות ולידים לפי סטטוס ---------- */
+.dash-panel .panel-head { align-items: center; flex-wrap: wrap; }
+.dash-card { display: grid; gap: var(--sp-2); justify-items: start; }
+.dash-card .api-counts { inline-size: 100%; }
+.dash-value { font-family: var(--font-h); font-size: var(--fs-xl); font-weight: 700; line-height: 1.1; }
+.dash-money { font-size: var(--fs-md); font-weight: 600; color: var(--ink-2); }
+.dash-link { display: inline-flex; align-items: center; gap: .3rem; font-size: var(--fs-sm); font-weight: 600; color: var(--gold-ink); text-decoration: none; }
+.dash-link:hover { text-decoration: underline; }
+.dash-link svg { inline-size: .95rem; block-size: .95rem; }
+.dash-live { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.dash-live .api-result { flex: 1 1 16rem; margin: 0; }
+
+/* מסמכים מהשרת: העוטף לא נמתח לפי הטבלה. הטבלה נגללת הצידה בתוך העוטף שלה, והעמוד לא */
+.docs-srv { min-inline-size: 0; }
+
+/* ---------- טפסי הוספה: לאן הנתונים נשמרים (בדפדפן או בשרת) ---------- */
+.form-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
 
 /* ---------- נוספים: כרטיסי כניסה למסכים שתחת התפריט ---------- */
 .more-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }

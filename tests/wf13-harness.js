@@ -7,12 +7,14 @@ const SRC = path.join(__dirname, '..', 'workflows', 'src');
 const load = (file) => fs.readFileSync(path.join(SRC, file), 'utf8');
 const items = (list) => ({ all: () => list.map((json) => ({ json })), first: () => ({ json: list[0] }) });
 
-function run(code, { input = [{}], nodes = {}, staticData = {} } = {}) {
+// prevNode / execution: לצמתים שקוראים $prevNode.name או $execution.id (למשל wf13-write-error.js)
+function run(code, { input = [{}], nodes = {}, staticData = {}, prevNode, execution } = {}) {
   const $ = (name) => {
     if (!(name in nodes)) throw new Error('צומת לא מוכר בבדיקה: ' + name);
     return items(nodes[name]);
   };
-  const out = new Function('$', '$input', '$getWorkflowStaticData', code)($, items(input), () => staticData);
+  const out = new Function('$', '$input', '$getWorkflowStaticData', '$prevNode', '$execution', code)(
+    $, items(input), () => staticData, prevNode ? { name: prevNode } : undefined, execution || { id: 'test' });
   return out.map((i) => i.json);
 }
 

@@ -102,6 +102,8 @@ SRC_CODE = {
         ("חישוב לוח הבקרה", "src/wf13-dashboard.js"),
         ("סינון השדות", "src/wf13-list.js"),
         ("בדיקת מעבר סטטוס", "src/wf13-order-status.js"),
+        ("כשל בשמירה (אתר)", "src/wf13-write-error.js"),
+        ("כשל בשמירה (צוות)", "src/wf13-write-error.js"),
     ],
 }
 

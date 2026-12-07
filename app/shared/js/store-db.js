@@ -300,6 +300,9 @@
     return !!c && typeof c === 'object' && c.alg === 'pbkdf2-sha256' && Number.isInteger(c.iter) && /^[0-9a-f]{32}$/u.test(c.salt) && /^[0-9a-f]{64}$/u.test(c.hash);
   }
 
+  /* בלוק מספרי ההזמנה בכל דפדפן: מ-100,000 עד 8,899,999, ומשאיר מקום להזמנות הבאות עד 7 ספרות */
+  const ORDER_BLOCK = Object.freeze({ min: 100000, span: 8800000 });
+
   /* ---------- יצירת מסד ---------- */
   function createStoreDb(options) {
     const settings = options || {};
@@ -308,6 +311,7 @@
     const picked = settings.storage ? { storage: settings.storage, persistent: true } : browserStorage();
     const storage = picked.storage;
     const now = settings.now || (() => new Date());
+    const random = settings.random || Math.random;
     const listeners = new Set();
     let warning = picked.persistent ? null : 'memory';
     let state = load();
@@ -637,6 +641,9 @@
         if (payload.marketing && !customer.marketing) { customer.marketing = true; customer.marketingAt = now().toISOString(); }
       }
 
+      // מספר הזמנה בחנות: כל דפדפן מקבל בלוק אקראי משלו (6–7 ספרות), כדי ששני מבקרים חדשים לא ישלחו ל-WF13
+      // את אותו SE. WF13 דוחה SE שכבר שמור להזמנה אחרת (conflict), ומקבל SE-0000 עד SE-0000000
+      if (!(next.counters.order >= ORDER_BLOCK.min)) next.counters.order = ORDER_BLOCK.min + Math.floor(random() * ORDER_BLOCK.span);
       const id = `SE-${next.counters.order + 1}`;
       next.counters.order += 1;
       // מספר התשלומים נקבע בקופה ונשמר בהזמנה. דף הספק לא יכול לשנות אותו
@@ -1040,6 +1047,43 @@
       return { ok: true, customer: clone(c) };
     }
 
+    /* לקוח חדש שנפתח ידנית במערכת הצוות. נשמר בדפדפן בלבד: בשרת אין פעולה ליצירת לקוח,
+       ושם כרטיס לקוח נפתח עם ההזמנה הראשונה. אותם כללים כמו בקופה: מייל ייחודי, טלפון ישראלי, עיר */
+    function addCustomer(input) {
+      const p = input || {};
+      const errors = {};
+      const name = text(p.name).replace(/\s+/gu, ' ');
+      const email = normEmail(p.email);
+      const phone = normPhone(p.phone);
+      const company = text(p.company).replace(/\s+/gu, ' ');
+      const city = text(p.city).replace(/\s+/gu, ' ');
+      if (name.length < 2 || name.length > 80) errors.name = 'נא לכתוב שם מלא (2 עד 80 תווים)';
+      if (!validEmail(email) || email.length > 120) errors.email = 'נא לכתוב מייל תקין, למשל name@domain.co.il';
+      if (!phone) errors.phone = 'נא לכתוב טלפון ישראלי, למשל 050-1234567';
+      if (company.length > 80) errors.company = 'שם החברה ארוך מדי (עד 80 תווים)';
+      if (city.length < 2 || city.length > 60) errors.city = 'נא לכתוב עיר';
+      if (Object.keys(errors).length) return { ok: false, errors };
+      const existing = state.customers.find((c) => normEmail(c.email) === email);
+      if (existing) return { ok: false, errors: { email: 'כבר יש לקוח עם המייל הזה' }, existing: clone(existing) };
+      const next = clone(state);
+      const at = now().toISOString();
+      const customer = {
+        id: nextId(next, 'customer', 'CUST-', 4),
+        name,
+        email,
+        phone,
+        type: company ? 'B2B' : 'B2C',
+        company: company || undefined,
+        city,
+        since: at,
+        marketing: !!p.marketing,
+        marketingAt: p.marketing ? at : null,
+      };
+      next.customers.push(customer);
+      commit(next, { type: 'customer', id: customer.id });
+      return { ok: true, customer: clone(customer) };
+    }
+
     function setStock(sku, stock, by) {
       return moveStock(sku, { reason: 'count', qty: stock, by });
     }
@@ -1223,6 +1267,7 @@
       addTask,
       setTaskStatus,
       updateCustomer,
+      addCustomer,
       setStock,
       moveStock,
       exportSnapshot,
