@@ -162,7 +162,7 @@ SCAN_SKIP = {"tests/test_make_public_copy.py"}
 PLACEHOLDER_HOSTS = {"your-n8n-instance", "xxx", "xxxx", "your-cluster", "example-cluster", "example", "example-shop", "demo", "demo-shop"}
 # כתובת השרת של החנות ציבורית בכוונה (D-21), ומותרת רק בקובץ ההגדרות של האתר. בכל קובץ אחר היא עדיין נחסמת
 PUBLIC_ON_PURPOSE = {("app/shared/js/api-config.js", "ה-instance של n8n")}
-TEXT_SUFFIXES = {".md", ".js", ".json", ".py", ".html", ".css", ".txt", ".cmd", ".sh", ".svg", ".yml", ".yaml", ".example", ""}
+TEXT_SUFFIXES = {".md", ".js", ".json", ".py", ".html", ".css", ".txt", ".cmd", ".sh", ".svg", ".yml", ".yaml", ".example", ".vtt", ""}
 
 
 def excluded(path: str) -> bool:

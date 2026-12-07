@@ -1,0 +1,69 @@
+WEBVTT
+
+1
+00:00:00.700 --> 00:00:02.617
+One order, end to end.
+
+2
+00:00:03.817 --> 00:00:05.227
+On the left, the store.
+
+3
+00:00:05.227 --> 00:00:07.864
+On the right, what n8n does with the order.
+
+4
+00:00:08.614 --> 00:00:11.824
+A customer picks a TV, and adds it to the cart.
+
+5
+00:00:12.574 --> 00:00:14.170
+She fills in the checkout.
+
+6
+00:00:14.170 --> 00:00:16.073
+Every detail here is fictional.
+
+7
+00:00:19.561 --> 00:00:21.541
+One click sends the order to n8n.
+
+8
+00:00:21.541 --> 00:00:26.580
+The server recalculates the price, and saves the customer and the order in Airtable.
+
+9
+00:00:28.120 --> 00:00:30.415
+This is the payment provider's page.
+
+10
+00:00:30.415 --> 00:00:33.475
+Here it is a simulation: no card, and no charge.
+
+11
+00:00:34.225 --> 00:00:38.150
+In a real store, the customer goes to the provider's secure page.
+
+12
+00:00:38.150 --> 00:00:39.961
+The store never sees the card.
+
+13
+00:00:39.961 --> 00:00:42.074
+It only gets a signed confirmation.
+
+14
+00:00:43.799 --> 00:00:49.983
+n8n checks the amount, blocks duplicates, marks the order paid, and opens a tax invoice draft.
+
+15
+00:00:51.324 --> 00:00:58.663
+About a minute later, the checking workflow approves the draft, and the issuing workflow saves a numbered PDF to Google Drive.
+
+16
+00:01:00.024 --> 00:01:03.490
+The store, the customer and the payment are fictional.
+
+17
+00:01:03.490 --> 00:01:05.608
+n8n, Airtable and Drive are real.
