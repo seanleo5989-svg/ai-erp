@@ -47,7 +47,15 @@ a.icon-btn { text-decoration: none; }
 :root[data-contrast="high"] .bar { background: var(--bg-solid); }
 .bar-row { display: flex; align-items: center; gap: var(--sp-3); min-block-size: 4rem; }
 .bar-brand { flex: none; min-inline-size: 0; }
-.bar-actions { display: flex; align-items: center; gap: .3rem; margin-inline-start: auto; }
+.bar-actions { display: flex; flex: none; align-items: center; gap: .3rem; margin-inline-start: auto; }
+/* טלפון צר, או גופן מוגדל בטלפון (שמקטין את רוחב הדף): הלוגו והכפתורים צריכים 356px.
+   מתחת לזה בלי ELECTRONICS, ואחר כך רק הסמל. השם המלא נשאר לקורא מסך, כך שהדף לא נחתך בצדדים */
+@media (max-width: 22.25rem) {
+  .bar-brand .brand-sub { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 20.5rem) {
+  .bar-brand .brand-word { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 .cat-nav { display: none; flex: 1 1 auto; min-inline-size: 0; }
 .cat-nav ul { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; gap: .1rem; }
@@ -665,6 +673,10 @@ fieldset.field { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
   .brand-sub { letter-spacing: .3em; }
   .cart-line .qty-btn { inline-size: 2.25rem; block-size: 2.25rem; }
   .cart-line .qty-input { inline-size: 2.1rem; }
+}
+/* שורת סל צריכה 365px. בטלפון צר הכמות יורדת מתחת לתמונה, והסכום נשאר בצד */
+@media (max-width: 24rem) {
+  .cart-line { grid-template-columns: 4rem minmax(0, 1fr) auto; grid-template-areas: "media info remove" "qty qty total"; }
 }
 @media (min-width: 48rem) {
   .wrap { inline-size: min(100% - 3rem, 80rem); }
