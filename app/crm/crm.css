@@ -394,3 +394,27 @@ dialog.confirm p { color: var(--ink-2); }
 .api-split h3 { font-size: var(--fs-sm); font-weight: 700; margin-block-end: var(--sp-2); }
 .api-counts { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; font-size: var(--fs-sm); }
 .api-counts li { display: flex; justify-content: space-between; gap: var(--sp-3); padding-block-end: .3rem; border-block-end: 1px solid var(--line); }
+
+/* ---------- נוספים: כרטיסי כניסה למסכים שתחת התפריט ---------- */
+.more-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
+.more-card {
+  display: grid; gap: var(--sp-2); align-content: start; block-size: 100%; padding: var(--sp-5);
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-raised, var(--panel)); color: var(--ink); text-decoration: none;
+  transition: border-color var(--t) var(--ease-out), transform var(--t) var(--ease-out);
+}
+.more-card:hover { border-color: var(--gold); }
+.more-card:active { transform: scale(.99); }
+.more-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.more-ico { inline-size: 1.75rem; block-size: 1.75rem; color: var(--gold-ink); }
+.more-title { font-size: var(--fs-lg); font-weight: 800; }
+.more-text { font-size: var(--fs-sm); color: var(--muted); }
+
+/* ---------- תנועות מלאי ---------- */
+.move-preview { font-size: var(--fs-sm); color: var(--ink-2); min-block-size: 1.4em; }
+.delta { font-weight: 700; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+.delta-in { color: var(--ok); }
+.delta-out { color: var(--bad); }
+/* בטופס תנועת המלאי שם המוצר ארוך: עמודה רחבה למוצר ולהערה, צרה לכמות */
+@media (min-width: 64rem) { .move-grid { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, 1.8fr); } }
+/* פריט ב-grid של העמוד לא נמתח לפי טבלה רחבה שבתוכו: הטבלה נגללת הצידה בתוך העוטף שלה, והעמוד לא */
+.page > *, .panel > .stack { min-inline-size: 0; }

@@ -1,16 +1,8 @@
 {
-  "name": "AI-ERP · WF1 בדיקת טיוטת מסמך מס (9 כללים: מאשר לתור או דוחה עם סיבה)",
-  "description": "אימות טיוטות מסמכי מס: 9 כללים, חישוב מע\"מ, מזהה DOC, העברה לתור (Queued) והפעלת WF8, או דחייה עם סיבה.",
+  "name": "AI-ERP · WF1 בדיקת טיוטת מסמך מס (10 כללים: מאשר לתור או דוחה עם סיבה)",
+  "description": "אימות טיוטות מסמכי מס: 10 כללים, חישוב מע\"מ, מזהה DOC, העברה לתור (Queued) והפעלת WF8, או דחייה עם סיבה.",
   "nodes": [
     {
-      "id": "b600fc1e-a2b0-4dd4-9223-9cea21cc7bb2",
-      "name": "טיוטה חדשה ב-Invoices",
-      "type": "n8n-nodes-base.airtableTrigger",
-      "typeVersion": 1,
-      "position": [
-        0,
-        -120
-      ],
       "parameters": {
         "pollTimes": {
           "item": [
@@ -32,11 +24,19 @@
         },
         "triggerField": "Created",
         "additionalFields": {
-          "formula": "{Status}='Draft'",
-          "fields": "InvoiceId,InvoiceNumber,DocType,CustomerId,OrderId,Description,Amount,Total,IssueDate,PaymentStatus,Status,Created"
+          "fields": "InvoiceId,InvoiceNumber,DocType,CustomerId,OrderId,Description,Amount,Total,IssueDate,PaymentStatus,Status,Created",
+          "formula": "{Status}='Draft'"
         }
       },
-      "disabled": true,
+      "id": "b600fc1e-a2b0-4dd4-9223-9cea21cc7bb2",
+      "name": "טיוטה חדשה ב-Invoices",
+      "type": "n8n-nodes-base.airtableTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -112
+      ],
+      "disabled": false,
       "credentials": {
         "airtableOAuth2Api": {
           "name": "Airtable account"
@@ -44,17 +44,7 @@
       }
     },
     {
-      "id": "92559b31-e495-4e7c-82f0-a785df1212eb",
-      "name": "טיוטה לבדיקה",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        440,
-        0
-      ],
       "parameters": {
-        "mode": "manual",
-        "includeOtherFields": false,
         "assignments": {
           "assignments": [
             {
@@ -124,33 +114,33 @@
               "type": "string"
             }
           ]
-        }
-      }
+        },
+        "options": {}
+      },
+      "id": "92559b31-e495-4e7c-82f0-a785df1212eb",
+      "name": "טיוטה לבדיקה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        0
+      ]
     },
     {
+      "parameters": {},
       "id": "95207cc6-230b-4e59-959d-5aa994d273c1",
       "name": "בדיקה ידנית של טיוטות",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
         0,
-        120
-      ],
-      "parameters": {}
+        128
+      ]
     },
     {
-      "id": "4fe0d302-94b7-4b36-ade9-fcb462aaf402",
-      "name": "כל הטיוטות",
-      "type": "n8n-nodes-base.airtable",
-      "typeVersion": 2.2,
-      "position": [
-        220,
-        120
-      ],
       "parameters": {
-        "resource": "record",
-        "operation": "search",
         "authentication": "airtableOAuth2Api",
+        "operation": "search",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -164,16 +154,23 @@
           "cachedResultName": "Invoices"
         },
         "filterByFormula": "{Status}='Draft'",
-        "returnAll": true,
+        "options": {},
         "sort": {
           "property": [
             {
-              "field": "Created",
-              "direction": "asc"
+              "field": "Created"
             }
           ]
         }
       },
+      "id": "4fe0d302-94b7-4b36-ade9-fcb462aaf402",
+      "name": "כל הטיוטות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        128
+      ],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
@@ -184,18 +181,9 @@
       }
     },
     {
-      "id": "fd8b0cc5-4948-44a1-9276-efb2a3f13dd2",
-      "name": "כל הלקוחות",
-      "type": "n8n-nodes-base.airtable",
-      "typeVersion": 2.2,
-      "position": [
-        660,
-        0
-      ],
       "parameters": {
-        "resource": "record",
-        "operation": "search",
         "authentication": "airtableOAuth2Api",
+        "operation": "search",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -208,7 +196,6 @@
           "value": "tblXXXXXXXXXXXXXX",
           "cachedResultName": "Customers"
         },
-        "returnAll": true,
         "options": {
           "fields": [
             "CustomerId",
@@ -216,6 +203,14 @@
           ]
         }
       },
+      "id": "fd8b0cc5-4948-44a1-9276-efb2a3f13dd2",
+      "name": "כל הלקוחות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        0
+      ],
       "executeOnce": true,
       "retryOnFail": true,
       "maxTries": 3,
@@ -228,18 +223,9 @@
       }
     },
     {
-      "id": "424527c9-ad72-4774-a9c4-affb25a7909d",
-      "name": "כל ההזמנות",
-      "type": "n8n-nodes-base.airtable",
-      "typeVersion": 2.2,
-      "position": [
-        880,
-        0
-      ],
       "parameters": {
-        "resource": "record",
-        "operation": "search",
         "authentication": "airtableOAuth2Api",
+        "operation": "search",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -252,7 +238,6 @@
           "value": "tblXXXXXXXXXXXXXX",
           "cachedResultName": "Orders"
         },
-        "returnAll": true,
         "options": {
           "fields": [
             "OrderId",
@@ -260,10 +245,20 @@
             "ProductId",
             "Quantity",
             "Total",
-            "InvoiceId"
+            "InvoiceId",
+            "Status",
+            "Lines"
           ]
         }
       },
+      "id": "424527c9-ad72-4774-a9c4-affb25a7909d",
+      "name": "כל ההזמנות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
       "executeOnce": true,
       "retryOnFail": true,
       "maxTries": 3,
@@ -276,18 +271,9 @@
       }
     },
     {
-      "id": "e282c5af-ac5c-4290-9b1e-6adcb414a7a5",
-      "name": "כל המוצרים",
-      "type": "n8n-nodes-base.airtable",
-      "typeVersion": 2.2,
-      "position": [
-        1100,
-        0
-      ],
       "parameters": {
-        "resource": "record",
-        "operation": "search",
         "authentication": "airtableOAuth2Api",
+        "operation": "search",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -300,7 +286,6 @@
           "value": "tblXXXXXXXXXXXXXX",
           "cachedResultName": "Products"
         },
-        "returnAll": true,
         "options": {
           "fields": [
             "ProductId",
@@ -308,6 +293,14 @@
           ]
         }
       },
+      "id": "e282c5af-ac5c-4290-9b1e-6adcb414a7a5",
+      "name": "כל המוצרים",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1104,
+        0
+      ],
       "executeOnce": true,
       "retryOnFail": true,
       "maxTries": 3,
@@ -320,18 +313,9 @@
       }
     },
     {
-      "id": "93ef80f1-9aa4-48de-9884-6b95b4df32e2",
-      "name": "מסמכים קיימים",
-      "type": "n8n-nodes-base.airtable",
-      "typeVersion": 2.2,
-      "position": [
-        1320,
-        0
-      ],
       "parameters": {
-        "resource": "record",
-        "operation": "search",
         "authentication": "airtableOAuth2Api",
+        "operation": "search",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -345,7 +329,6 @@
           "cachedResultName": "Invoices"
         },
         "filterByFormula": "{Status}!='Draft'",
-        "returnAll": true,
         "options": {
           "fields": [
             "InvoiceId",
@@ -356,6 +339,14 @@
           ]
         }
       },
+      "id": "93ef80f1-9aa4-48de-9884-6b95b4df32e2",
+      "name": "מסמכים קיימים",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1328,
+        0
+      ],
       "executeOnce": true,
       "retryOnFail": true,
       "maxTries": 3,
@@ -368,35 +359,26 @@
       }
     },
     {
+      "parameters": {
+        "jsCode": "// WF1 · בדיקת כללים לטיוטות של מסמכי מס.\n// הקוד הזה רץ בצומת Code \"בדיקת כללים\" ב-WF1 (מצב Run Once for All Items).\n// Why Code: עשרה כללים שמצליבים ארבע טבלאות (לקוחות, הזמנות, מוצרים, מסמכים) ומחזירים רשימת סיבות אחת.\n// בצמתים מוכנים זה היה דורש יותר מעשרה צמתי IF ומיזוגים.\n// הבדיקות המקומיות: tests/wf1-rules.test.js (מריצות את אותו קובץ עם נתונים בדויים).\n\nconst TYPES = ['TaxInvoice', 'TaxInvoiceReceipt', 'Receipt'];\nconst LIVE = ['Queued', 'Processing', 'Issued'];\n// הזמנה שבוטלה או שהכסף עליה הוחזר: לא מפיקים עליה מסמך חדש (כלל 10)\nconst CLOSED = { Cancelled: 'בוטלה', Refunded: 'הכסף עליה הוחזר' };\nconst today = DateTime.now().setZone('Asia/Jerusalem').toISODate();\n\n// צומת Airtable (חיפוש) מחזיר { id, createdTime, fields: {...} }. משטחים, כדי שהכללים יקראו שדות ישירות.\n// נבדק בהרצה אמיתית 02.12.2026: בלי זה כל לקוח והזמנה נראו \"לא קיימים\".\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst customers = new Map(rows('כל הלקוחות').map((c) => [c.CustomerId, c]));\nconst orders = new Map(rows('כל ההזמנות').map((o) => [o.OrderId, o]));\nconst products = new Map(rows('כל המוצרים').map((p) => [p.ProductId, p]));\nconst invoices = rows('מסמכים קיימים');\n\nconst lastIssueDate = {};\nlet maxDoc = 0;\nfor (const inv of invoices) {\n  if (inv.Status === 'Issued' && inv.IssueDate) {\n    const prev = lastIssueDate[inv.DocType];\n    if (!prev || inv.IssueDate > prev) lastIssueDate[inv.DocType] = inv.IssueDate;\n  }\n  const m = /^DOC-(\\d+)$/.exec(inv.InvoiceId || '');\n  if (m) maxDoc = Math.max(maxDoc, Number(m[1]));\n}\n\nconst round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;\nconst vatRateFor = (isoDate) => (isoDate < '2025-01-01' ? 0.17 : 0.18);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\n\n// טיוטה שנדחתה ותוקנה חוזרת עם המזהה שלה. סופרים גם את המזהים של הטיוטות, כדי שמזהה חדש לא יתנגש בהם\nconst drafts = $('טיוטה לבדיקה').all().map((i) => i.json);\nfor (const d of drafts) {\n  const m = /^DOC-(\\d+)$/.exec(text(d.InvoiceId));\n  if (m) maxDoc = Math.max(maxDoc, Number(m[1]));\n}\n\nconst out = [];\nconst seenOrders = new Set();\n\nfor (const draft of drafts) {\n  const reasons = [];\n  const docType = text(draft.DocType);\n  const customerId = text(draft.CustomerId);\n  const orderId = text(draft.OrderId);\n\n  // 1. סוג מסמך\n  if (!TYPES.includes(docType)) reasons.push('סוג מסמך חסר או לא מוכר (TaxInvoice / TaxInvoiceReceipt / Receipt)');\n\n  // 2. המספר הרץ נקבע רק בהפקה\n  if (text(draft.InvoiceNumber)) reasons.push('InvoiceNumber חייב להיות ריק בטיוטה. המספר נקבע רק בתור ההפקה');\n\n  // 3. לקוח קיים\n  if (!/^CUST-\\d{4}$/.test(customerId)) reasons.push('CustomerId חסר או לא בפורמט CUST-0000');\n  else if (!customers.has(customerId)) reasons.push('הלקוח ' + customerId + ' לא קיים בטבלת Customers');\n\n  // 4. הזמנה: קיימת, של אותו לקוח, ואין לה כבר מסמך מס חי\n  let order = null;\n  if (orderId) {\n    order = orders.get(orderId) || null;\n    if (!order) {\n      reasons.push('ההזמנה ' + orderId + ' לא קיימת');\n    } else {\n      if (order.CustomerId !== customerId) reasons.push('ההזמנה ' + orderId + ' שייכת ללקוח אחר (' + order.CustomerId + ')');\n      if (docType !== 'Receipt') {\n        const other = invoices.find((i) => i.OrderId === orderId && i.id !== draft.recordId && LIVE.includes(i.Status) && i.DocType !== 'Receipt');\n        if (other) reasons.push('להזמנה ' + orderId + ' כבר יש מסמך מס (' + (other.InvoiceId || other.id) + ')');\n        if (seenOrders.has(orderId)) reasons.push('יותר מטיוטה אחת להזמנה ' + orderId + ' באותה ריצה');\n        seenOrders.add(orderId);\n      }\n      // 10. הזמנה שבוטלה או הוחזרה. מסמך שכבר הופק מבטלים בחשבונית זיכוי, שהמערכת הזו לא מפיקה\n      const closed = CLOSED[text(order.Status)];\n      if (closed) {\n        reasons.push('ההזמנה ' + orderId + ' ' + closed + ' (' + text(order.Status) + '). לא מפיקים עליה מסמך חדש. אם כבר הופק מסמך, מבטלים אותו בחשבונית זיכוי, ידנית מול רואה החשבון');\n      }\n    }\n  }\n\n  // 5. תאריך: לא בעתיד, ולא מוקדם מהמסמך האחרון מאותו סוג\n  const issueDate = text(draft.IssueDate);\n  if (issueDate) {\n    if (issueDate > today) reasons.push('תאריך ההפקה בעתיד');\n    if (lastIssueDate[docType] && issueDate < lastIssueDate[docType]) {\n      reasons.push('התאריך מוקדם מהמסמך האחרון מאותו סוג (' + lastIssueDate[docType] + ')');\n    }\n  }\n\n  // 6. סכומים ומע\"מ. Total (כולל מע\"מ) הוא המקור. בלי סכום, לוקחים מההזמנה\n  const rate = docType === 'Receipt' ? 0 : vatRateFor(issueDate || today);\n  let total = Number(draft.Total) || 0;\n  let amount = Number(draft.Amount) || 0;\n  if (!total && !amount && order) total = Number(order.Total) || 0;\n  let vat = 0;\n  if (total > 0) {\n    amount = docType === 'Receipt' ? total : round2(total / (1 + rate));\n    vat = round2(total - amount);\n  } else if (amount > 0) {\n    vat = round2(amount * rate);\n    total = round2(amount + vat);\n  } else {\n    reasons.push('חסר סכום: Total (כולל מע\"מ) או Amount (לפני מע\"מ)');\n  }\n\n  // 7. תיאור. בלי תיאור, נבנה מההזמנה: שורה לכל מוצר (מ-Lines, אם יש), ושורת המשלוח כמו שהיא\n  let description = text(draft.Description);\n  if (!description && order) {\n    const nameOf = (id) => {\n      const product = products.get(id);\n      return product && product.Name ? product.Name : id;\n    };\n    const lines = text(order.Lines)\n      .split(/\\r?\\n/u)\n      .map((line) => line.trim())\n      .filter(Boolean)\n      .map((line) => {\n        const m = /^([A-Z0-9][A-Z0-9-]+)\\s*×\\s*(\\d+)/u.exec(line);\n        return m ? nameOf(m[1]) + ' × ' + m[2] : line.split(' · ')[0];\n      });\n    description = lines.length ? lines.join('\\n') : nameOf(order.ProductId) + ' × ' + (order.Quantity || 1);\n  }\n  if (!description) reasons.push('חסר תיאור (Description)');\n\n  // 8. מצב תשלום: חשבונית מס/קבלה וקבלה הן תמיד על תשלום שהתקבל\n  const paymentStatus = docType === 'TaxInvoice' ? (draft.PaymentStatus === 'Paid' ? 'Paid' : 'Unpaid') : 'Paid';\n\n  // 9. מזהה פנימי: נוצר אם חסר, חייב להיות בצורה DOC-0000, ואסור כפול\n  let invoiceId = text(draft.InvoiceId);\n  if (!invoiceId) {\n    maxDoc += 1;\n    invoiceId = 'DOC-' + String(maxDoc).padStart(4, '0');\n  } else if (!/^DOC-\\d{4,}$/.test(invoiceId)) {\n    // נמצא בסקירת Codex (C1): בלי הבדיקה הזו \"invoice-42\" עבר כתקין\n    reasons.push('המזהה ' + invoiceId + ' לא בפורמט DOC-0000. אפשר להשאיר ריק, והמערכת תיצור מזהה');\n  } else if (\n    invoices.some((i) => i.InvoiceId === invoiceId && i.id !== draft.recordId) ||\n    drafts.some((o) => o !== draft && text(o.InvoiceId) === invoiceId)\n  ) {\n    reasons.push('המזהה ' + invoiceId + ' כבר קיים במסמך אחר');\n  }\n\n  out.push({\n    json: {\n      recordId: draft.recordId,\n      invoiceId,\n      docType,\n      customerId,\n      orderId,\n      orderRecordId: order ? order.id : '',\n      description,\n      Amount: round2(amount),\n      VatRate: rate,\n      VatAmount: round2(vat),\n      Total: round2(total),\n      PaymentStatus: paymentStatus,\n      valid: reasons.length === 0,\n      reasons: reasons.join('; '),\n    },\n  });\n}\n\nreturn out;\n"
+      },
       "id": "03960456-ad72-4fe8-9936-2c6596298da7",
       "name": "בדיקת כללים",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1540,
+        1536,
         0
-      ],
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "language": "javaScript",
-        "jsCode": "// WF1 · בדיקת כללים לטיוטות של מסמכי מס.\n// הקוד הזה רץ בצומת Code \"בדיקת כללים\" ב-WF1 (מצב Run Once for All Items).\n// Why Code: תשעה כללים שמצליבים ארבע טבלאות (לקוחות, הזמנות, מוצרים, מסמכים) ומחזירים רשימת סיבות אחת.\n// בצמתים מוכנים זה היה דורש יותר מתשעה צמתי IF ומיזוגים.\n// הבדיקות המקומיות: tests/wf1-rules.test.js (מריצות את אותו קובץ עם נתונים בדויים).\n\nconst TYPES = ['TaxInvoice', 'TaxInvoiceReceipt', 'Receipt'];\nconst LIVE = ['Queued', 'Processing', 'Issued'];\nconst today = DateTime.now().setZone('Asia/Jerusalem').toISODate();\n\n// צומת Airtable (חיפוש) מחזיר { id, createdTime, fields: {...} }. משטחים, כדי שהכללים יקראו שדות ישירות.\n// נבדק בהרצה אמיתית 02.12.2026: בלי זה כל לקוח והזמנה נראו \"לא קיימים\".\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst customers = new Map(rows('כל הלקוחות').map((c) => [c.CustomerId, c]));\nconst orders = new Map(rows('כל ההזמנות').map((o) => [o.OrderId, o]));\nconst products = new Map(rows('כל המוצרים').map((p) => [p.ProductId, p]));\nconst invoices = rows('מסמכים קיימים');\n\nconst lastIssueDate = {};\nlet maxDoc = 0;\nfor (const inv of invoices) {\n  if (inv.Status === 'Issued' && inv.IssueDate) {\n    const prev = lastIssueDate[inv.DocType];\n    if (!prev || inv.IssueDate > prev) lastIssueDate[inv.DocType] = inv.IssueDate;\n  }\n  const m = /^DOC-(\\d+)$/.exec(inv.InvoiceId || '');\n  if (m) maxDoc = Math.max(maxDoc, Number(m[1]));\n}\n\nconst round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;\nconst vatRateFor = (isoDate) => (isoDate < '2025-01-01' ? 0.17 : 0.18);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\n\n// טיוטה שנדחתה ותוקנה חוזרת עם המזהה שלה. סופרים גם את המזהים של הטיוטות, כדי שמזהה חדש לא יתנגש בהם\nconst drafts = $('טיוטה לבדיקה').all().map((i) => i.json);\nfor (const d of drafts) {\n  const m = /^DOC-(\\d+)$/.exec(text(d.InvoiceId));\n  if (m) maxDoc = Math.max(maxDoc, Number(m[1]));\n}\n\nconst out = [];\nconst seenOrders = new Set();\n\nfor (const draft of drafts) {\n  const reasons = [];\n  const docType = text(draft.DocType);\n  const customerId = text(draft.CustomerId);\n  const orderId = text(draft.OrderId);\n\n  // 1. סוג מסמך\n  if (!TYPES.includes(docType)) reasons.push('סוג מסמך חסר או לא מוכר (TaxInvoice / TaxInvoiceReceipt / Receipt)');\n\n  // 2. המספר הרץ נקבע רק בהפקה\n  if (text(draft.InvoiceNumber)) reasons.push('InvoiceNumber חייב להיות ריק בטיוטה. המספר נקבע רק בתור ההפקה');\n\n  // 3. לקוח קיים\n  if (!/^CUST-\\d{4}$/.test(customerId)) reasons.push('CustomerId חסר או לא בפורמט CUST-0000');\n  else if (!customers.has(customerId)) reasons.push('הלקוח ' + customerId + ' לא קיים בטבלת Customers');\n\n  // 4. הזמנה: קיימת, של אותו לקוח, ואין לה כבר מסמך מס חי\n  let order = null;\n  if (orderId) {\n    order = orders.get(orderId) || null;\n    if (!order) {\n      reasons.push('ההזמנה ' + orderId + ' לא קיימת');\n    } else {\n      if (order.CustomerId !== customerId) reasons.push('ההזמנה ' + orderId + ' שייכת ללקוח אחר (' + order.CustomerId + ')');\n      if (docType !== 'Receipt') {\n        const other = invoices.find((i) => i.OrderId === orderId && i.id !== draft.recordId && LIVE.includes(i.Status) && i.DocType !== 'Receipt');\n        if (other) reasons.push('להזמנה ' + orderId + ' כבר יש מסמך מס (' + (other.InvoiceId || other.id) + ')');\n        if (seenOrders.has(orderId)) reasons.push('יותר מטיוטה אחת להזמנה ' + orderId + ' באותה ריצה');\n        seenOrders.add(orderId);\n      }\n    }\n  }\n\n  // 5. תאריך: לא בעתיד, ולא מוקדם מהמסמך האחרון מאותו סוג\n  const issueDate = text(draft.IssueDate);\n  if (issueDate) {\n    if (issueDate > today) reasons.push('תאריך ההפקה בעתיד');\n    if (lastIssueDate[docType] && issueDate < lastIssueDate[docType]) {\n      reasons.push('התאריך מוקדם מהמסמך האחרון מאותו סוג (' + lastIssueDate[docType] + ')');\n    }\n  }\n\n  // 6. סכומים ומע\"מ. Total (כולל מע\"מ) הוא המקור. בלי סכום, לוקחים מההזמנה\n  const rate = docType === 'Receipt' ? 0 : vatRateFor(issueDate || today);\n  let total = Number(draft.Total) || 0;\n  let amount = Number(draft.Amount) || 0;\n  if (!total && !amount && order) total = Number(order.Total) || 0;\n  let vat = 0;\n  if (total > 0) {\n    amount = docType === 'Receipt' ? total : round2(total / (1 + rate));\n    vat = round2(total - amount);\n  } else if (amount > 0) {\n    vat = round2(amount * rate);\n    total = round2(amount + vat);\n  } else {\n    reasons.push('חסר סכום: Total (כולל מע\"מ) או Amount (לפני מע\"מ)');\n  }\n\n  // 7. תיאור. בלי תיאור, נבנה מההזמנה\n  let description = text(draft.Description);\n  if (!description && order) {\n    const product = products.get(order.ProductId);\n    description = (product ? product.Name : order.ProductId) + ' × ' + (order.Quantity || 1);\n  }\n  if (!description) reasons.push('חסר תיאור (Description)');\n\n  // 8. מצב תשלום: חשבונית מס/קבלה וקבלה הן תמיד על תשלום שהתקבל\n  const paymentStatus = docType === 'TaxInvoice' ? (draft.PaymentStatus === 'Paid' ? 'Paid' : 'Unpaid') : 'Paid';\n\n  // 9. מזהה פנימי: נוצר אם חסר, חייב להיות בצורה DOC-0000, ואסור כפול\n  let invoiceId = text(draft.InvoiceId);\n  if (!invoiceId) {\n    maxDoc += 1;\n    invoiceId = 'DOC-' + String(maxDoc).padStart(4, '0');\n  } else if (!/^DOC-\\d{4,}$/.test(invoiceId)) {\n    // נמצא בסקירת Codex (C1): בלי הבדיקה הזו \"invoice-42\" עבר כתקין\n    reasons.push('המזהה ' + invoiceId + ' לא בפורמט DOC-0000. אפשר להשאיר ריק, והמערכת תיצור מזהה');\n  } else if (\n    invoices.some((i) => i.InvoiceId === invoiceId && i.id !== draft.recordId) ||\n    drafts.some((o) => o !== draft && text(o.InvoiceId) === invoiceId)\n  ) {\n    reasons.push('המזהה ' + invoiceId + ' כבר קיים במסמך אחר');\n  }\n\n  out.push({\n    json: {\n      recordId: draft.recordId,\n      invoiceId,\n      docType,\n      customerId,\n      orderId,\n      orderRecordId: order ? order.id : '',\n      description,\n      Amount: round2(amount),\n      VatRate: rate,\n      VatAmount: round2(vat),\n      Total: round2(total),\n      PaymentStatus: paymentStatus,\n      valid: reasons.length === 0,\n      reasons: reasons.join('; '),\n    },\n  });\n}\n\nreturn out;\n"
-      }
+      ]
     },
     {
-      "id": "db434f7b-1dcc-4ae8-a31b-b6d29ca5548f",
-      "name": "הטיוטה תקינה?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        1760,
-        0
-      ],
       "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose"
+            "typeValidation": "loose",
+            "version": 1
           },
           "conditions": [
             {
@@ -409,22 +391,22 @@
             }
           ],
           "combinator": "and"
-        }
-      }
-    },
-    {
-      "id": "656d6307-1220-41cd-b07e-cd1085db7e49",
-      "name": "העברה לתור",
-      "type": "n8n-nodes-base.airtable",
+        },
+        "options": {}
+      },
+      "id": "db434f7b-1dcc-4ae8-a31b-b6d29ca5548f",
+      "name": "הטיוטה תקינה?",
+      "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1980,
-        -120
-      ],
+        1760,
+        0
+      ]
+    },
+    {
       "parameters": {
-        "resource": "record",
-        "operation": "update",
         "authentication": "airtableOAuth2Api",
+        "operation": "update",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -562,6 +544,14 @@
           "typecast": false
         }
       },
+      "id": "656d6307-1220-41cd-b07e-cd1085db7e49",
+      "name": "העברה לתור",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1984,
+        -112
+      ],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
@@ -572,18 +562,9 @@
       }
     },
     {
-      "id": "fef67c5a-7efa-4115-8e6f-06a26bd900c7",
-      "name": "דחייה עם סיבה",
-      "type": "n8n-nodes-base.airtable",
-      "typeVersion": 2.2,
-      "position": [
-        1980,
-        140
-      ],
       "parameters": {
-        "resource": "record",
-        "operation": "update",
         "authentication": "airtableOAuth2Api",
+        "operation": "update",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -651,6 +632,14 @@
           "typecast": false
         }
       },
+      "id": "fef67c5a-7efa-4115-8e6f-06a26bd900c7",
+      "name": "דחייה עם סיבה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1984,
+        144
+      ],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
@@ -661,44 +650,35 @@
       }
     },
     {
-      "id": "0890b55f-3c04-4e7b-b572-a6429bbf8ac7",
-      "name": "הפעלת תור ההפקה (WF8)",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        2200,
-        -220
-      ],
       "parameters": {
-        "source": "database",
         "workflowId": {
           "__rl": true,
           "mode": "id",
           "value": "WF8_WORKFLOW_ID",
           "cachedResultName": "AI-ERP · WF8 תור הפקה"
         },
-        "mode": "once",
         "options": {
           "waitForSubWorkflow": false
         }
       },
+      "id": "0890b55f-3c04-4e7b-b572-a6429bbf8ac7",
+      "name": "הפעלת תור ההפקה (WF8)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2208,
+        -320
+      ],
       "executeOnce": true
     },
     {
-      "id": "0659404e-8924-45b0-8a93-6542595ac49b",
-      "name": "רק טיוטות עם הזמנה",
-      "type": "n8n-nodes-base.filter",
-      "typeVersion": 2.2,
-      "position": [
-        2200,
-        -40
-      ],
       "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose"
+            "typeValidation": "loose",
+            "version": 1
           },
           "conditions": [
             {
@@ -711,22 +691,22 @@
             }
           ],
           "combinator": "and"
-        }
-      }
-    },
-    {
-      "id": "81a8d755-7123-4cd0-8b46-731e90259768",
-      "name": "שיוך ההזמנה למסמך",
-      "type": "n8n-nodes-base.airtable",
+        },
+        "options": {}
+      },
+      "id": "0659404e-8924-45b0-8a93-6542595ac49b",
+      "name": "רק טיוטות עם הזמנה",
+      "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
       "position": [
-        2420,
-        -40
-      ],
+        2208,
+        -32
+      ]
+    },
+    {
       "parameters": {
-        "resource": "record",
-        "operation": "update",
         "authentication": "airtableOAuth2Api",
+        "operation": "update",
         "base": {
           "__rl": true,
           "mode": "id",
@@ -774,6 +754,14 @@
           "typecast": false
         }
       },
+      "id": "81a8d755-7123-4cd0-8b46-731e90259768",
+      "name": "שיוך ההזמנה למסמך",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2416,
+        -32
+      ],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
@@ -784,84 +772,84 @@
       }
     },
     {
+      "parameters": {
+        "content": "## WF1 · אימות מסמכי מס\n**מה הוא עושה:** בודק כל טיוטה של מסמך מס (Status = Draft) לפני שהיא נכנסת לתור ההפקה. תקינה: Queued, ו-WF8 מתחיל. לא תקינה: Rejected עם הסיבה.\n**הסדר:** 1 כניסה ונרמול ← 2 נתוני עזר ← 3 בדיקת 10 כללים ← 4 תור או דחייה\n**טבלאות:** קורא Invoices, Customers, Orders, Products · כותב Invoices, Orders\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה · ❗ מה יכול להשתבש\n**בריפו:** הקוד `workflows/src/wf1-rules.js` · הבדיקות `tests/wf1-rules*.test.js` (33)",
+        "height": 230,
+        "width": 2620,
+        "color": 4
+      },
       "id": "fc15460c-94b1-4616-81c9-df53a4a57fff",
       "name": "Sticky Note e7304bc9",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -40,
+        -32,
         -880
-      ],
-      "parameters": {
-        "content": "## WF1 · אימות מסמכי מס\n**מה הוא עושה:** בודק כל טיוטה של מסמך מס (Status = Draft) לפני שהיא נכנסת לתור ההפקה. תקינה: Queued, ו-WF8 מתחיל. לא תקינה: Rejected עם הסיבה.\n**הסדר:** 1 כניסה ונרמול ← 2 נתוני עזר ← 3 בדיקת 9 כללים ← 4 תור או דחייה\n**טבלאות:** קורא Invoices, Customers, Orders, Products · כותב Invoices, Orders\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה · ❗ מה יכול להשתבש\n**בריפו:** הקוד `workflows/src/wf1-rules.js` · הבדיקות `tests/wf1-rules*.test.js` (31)",
-        "color": 4,
-        "width": 2620,
-        "height": 230
-      }
+      ]
     },
     {
+      "parameters": {
+        "content": "### 1 · כניסה ונרמול\n**שתי דרכים להתחיל:**\n- **טיוטה חדשה ב-Invoices** (טריגר Airtable, בודק כל דקה): רשומה חדשה עם Status = Draft.\n- **בדיקה ידנית של טיוטות**, ואז 📥 **כל הטיוטות** · Invoices עם Status = Draft, מהוותיקה לחדשה\n\n**טיוטה לבדיקה** (Set): מביא כל טיוטה לאותה צורה שטוחה. הטריגר והחיפוש מחזירים מבנה שונה (השדות בתוך `fields`).\n\n❗ בלי הנרמול, הכללים קוראים שדות ריקים ודוחים טיוטה תקינה.",
+        "height": 940,
+        "width": 620,
+        "color": 5
+      },
       "id": "2935c44d-f25c-451a-adc4-39f7abad55d1",
       "name": "הערה · 1 כניסה ונרמול",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -40,
-        -620
-      ],
-      "parameters": {
-        "content": "### 1 · כניסה ונרמול\n**שתי דרכים להתחיל:**\n- **טיוטה חדשה ב-Invoices** (טריגר Airtable, בודק כל דקה): רשומה חדשה עם Status = Draft. *כבוי עד הפרסום.*\n- **בדיקה ידנית של טיוטות**, ואז 📥 **כל הטיוטות** · Invoices עם Status = Draft, מהוותיקה לחדשה\n\n**טיוטה לבדיקה** (Set): מביא כל טיוטה לאותה צורה שטוחה. הטריגר והחיפוש מחזירים מבנה שונה (השדות בתוך `fields`).\n\n❗ בלי הנרמול, הכללים קוראים שדות ריקים ודוחים טיוטה תקינה.",
-        "width": 620,
-        "height": 940,
-        "color": 5
-      }
+        -32,
+        -624
+      ]
     },
     {
+      "parameters": {
+        "content": "### 2 · נתוני עזר\nארבעה חיפושים ב-Airtable, **פעם אחת לכל הריצה** (Execute Once):\n- 📥 **כל הלקוחות** · Customers: CustomerId, Name\n- 📥 **כל ההזמנות** · Orders: OrderId, CustomerId, ProductId, Quantity, Total, InvoiceId\n- 📥 **כל המוצרים** · Products: ProductId, Name\n- 📥 **מסמכים קיימים** · Invoices שאינם Draft: InvoiceId, DocType, Status, IssueDate, OrderId\n\n**למה:** הכללים מצליבים ארבע טבלאות. טוענים פעם אחת, במקום חיפוש נפרד לכל טיוטה.\n❗ כל חיפוש מנסה 3 פעמים. טבלה ריקה מחזירה פריט ריק (Always Output Data), כדי שהזרימה לא תיעצר.",
+        "height": 940,
+        "width": 840,
+        "color": 6
+      },
       "id": "75ba2504-1c14-4717-9282-f2dd985b7a07",
       "name": "הערה · 2 נתוני עזר",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        600,
-        -620
-      ],
-      "parameters": {
-        "content": "### 2 · נתוני עזר\nארבעה חיפושים ב-Airtable, **פעם אחת לכל הריצה** (Execute Once):\n- 📥 **כל הלקוחות** · Customers: CustomerId, Name\n- 📥 **כל ההזמנות** · Orders: OrderId, CustomerId, ProductId, Quantity, Total, InvoiceId\n- 📥 **כל המוצרים** · Products: ProductId, Name\n- 📥 **מסמכים קיימים** · Invoices שאינם Draft: InvoiceId, DocType, Status, IssueDate, OrderId\n\n**למה:** הכללים מצליבים ארבע טבלאות. טוענים פעם אחת, במקום חיפוש נפרד לכל טיוטה.\n❗ כל חיפוש מנסה 3 פעמים. טבלה ריקה מחזירה פריט ריק (Always Output Data), כדי שהזרימה לא תיעצר.",
-        "width": 840,
-        "height": 940,
-        "color": 6
-      }
+        608,
+        -624
+      ]
     },
     {
+      "parameters": {
+        "content": "### 3 · בדיקת 10 כללים\n**בדיקת כללים** (Code) מחזיר לכל טיוטה valid ורשימת סיבות:\n1. סוג מסמך מוכר\n2. InvoiceNumber ריק (נקבע רק בהפקה)\n3. לקוח קיים, בצורה CUST-0000\n4. הזמנה קיימת, של אותו לקוח, בלי מסמך מס נוסף\n5. תאריך לא בעתיד, ולא מוקדם מהאחרון מאותו סוג\n6. סכום ומע\"מ: 18%, ו-17% לפני 2025. קבלה: 0\n7. תיאור (או נבנה מההזמנה)\n8. מצב תשלום\n9. מזהה DOC-0000: נוצר אם חסר, בלי כפילות\n10. ההזמנה לא בוטלה והכסף עליה לא הוחזר (Cancelled/Refunded)\n\n**הטיוטה תקינה?** מפצל לפי valid.\nאותו קוד רץ גם בבדיקות המקומיות בריפו.",
+        "height": 940,
+        "width": 440,
+        "color": 5
+      },
       "id": "a8e05281-5391-4b63-8815-0fc8ede60881",
       "name": "הערה · 3 בדיקת כללים",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1460,
-        -620
-      ],
-      "parameters": {
-        "content": "### 3 · בדיקת 9 כללים\n**בדיקת כללים** (Code) מחזיר לכל טיוטה valid ורשימת סיבות:\n1. סוג מסמך מוכר\n2. InvoiceNumber ריק (נקבע רק בהפקה)\n3. לקוח קיים, בצורה CUST-0000\n4. הזמנה קיימת, של אותו לקוח, בלי מסמך מס נוסף\n5. תאריך לא בעתיד, ולא מוקדם מהאחרון מאותו סוג\n6. סכום ומע\"מ: 18%, ו-17% לפני 2025. קבלה: 0\n7. תיאור (או נבנה מההזמנה)\n8. מצב תשלום\n9. מזהה DOC-0000: נוצר אם חסר, בלי כפילות\n\n**הטיוטה תקינה?** מפצל לפי valid.\nאותו קוד רץ גם בבדיקות המקומיות בריפו.",
-        "width": 440,
-        "height": 940,
-        "color": 5
-      }
+        1456,
+        -624
+      ]
     },
     {
+      "parameters": {
+        "content": "### 4 · תור או דחייה\n**תקינה:**\n- 📝 **העברה לתור** · Invoices: Status = Queued, סכומים, מע\"מ, תיאור, InvoiceId\n- **הפעלת תור ההפקה (WF8)**: פעם אחת, בלי לחכות לסיום\n- 📝 **שיוך ההזמנה למסמך** · Orders.InvoiceId, רק כשיש הזמנה. כך לא יופק לה מסמך נוסף\n\n**לא תקינה:**\n- 📝 **דחייה עם סיבה** · Invoices: Status = Rejected, ErrorReason = כל הסיבות\n\n**איך מתקנים:** מתקנים את הטיוטה ב-Airtable, מחזירים ל-Draft ומריצים שוב.\n❗ צומת שנכשל אחרי 3 ניסיונות עוצר את ההרצה. WF-ERR מחובר, וכשל כזה נרשם ב-ErrorLog.",
+        "height": 940,
+        "width": 660,
+        "color": 6
+      },
       "id": "3d90a1b6-5909-465a-901c-a6fbded9392b",
       "name": "הערה · 4 תור או דחייה",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         1920,
-        -620
-      ],
-      "parameters": {
-        "content": "### 4 · תור או דחייה\n**תקינה:**\n- 📝 **העברה לתור** · Invoices: Status = Queued, סכומים, מע\"מ, תיאור, InvoiceId\n- **הפעלת תור ההפקה (WF8)**: פעם אחת, בלי לחכות לסיום\n- 📝 **שיוך ההזמנה למסמך** · Orders.InvoiceId, רק כשיש הזמנה. כך לא יופק לה מסמך נוסף\n\n**לא תקינה:**\n- 📝 **דחייה עם סיבה** · Invoices: Status = Rejected, ErrorReason = כל הסיבות\n\n**איך מתקנים:** מתקנים את הטיוטה ב-Airtable, מחזירים ל-Draft ומריצים שוב.\n❗ צומת שנכשל אחרי 3 ניסיונות עוצר את ההרצה. WF-ERR מחובר (02.12): אחרי פרסום WF1, כשל כזה יירשם ב-ErrorLog.",
-        "width": 660,
-        "height": 940,
-        "color": 6
-      }
+        -624
+      ]
     }
   ],
   "connections": {
@@ -1014,13 +1002,14 @@
     "executionOrder": "v1",
     "availableInMCP": true,
     "timezone": "Asia/Jerusalem",
-    "errorWorkflow": "WF_ERR_WORKFLOW_ID"
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID",
+    "binaryMode": "separate"
   },
   "nodeGroups": [
     {
       "id": "b47c38d0-e25e-4f65-b9b9-22ade43d28e0",
       "name": "נתוני עזר ובדיקת כללים",
-      "description": "טוענים לקוחות, הזמנות, מוצרים ומסמכים קיימים, ובודקים 9 כללים לכל טיוטה",
+      "description": "טוענים לקוחות, הזמנות, מוצרים ומסמכים קיימים, ובודקים 10 כללים לכל טיוטה",
       "nodeIds": [
         "fd8b0cc5-4948-44a1-9276-efb2a3f13dd2",
         "424527c9-ad72-4774-a9c4-affb25a7909d",

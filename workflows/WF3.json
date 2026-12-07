@@ -746,8 +746,8 @@
       "type": "n8n-nodes-base.form",
       "typeVersion": 2.5,
       "position": [
-        2200,
-        140
+        2208,
+        192
       ],
       "parameters": {
         "operation": "completion",
@@ -763,8 +763,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2200,
-        340
+        2208,
+        384
       ],
       "parameters": {
         "mode": "manual",
@@ -877,7 +877,7 @@
         "content": "### 4 · דחייה\n- 📝 **רישום ב-ErrorLog** · ErrorLog: Summary, Workflow, Node, Message, ExecutionUrl, RecordRef, Severity = Low, Status = Open\n- **נדחה · מהטופס?** מהטופס: דף עם הסיבה. אחרת: **תוצאה: נדחה** חוזרת לאפליקציה\n\n❗ ליד שגוי לא נשמר ב-Leads.",
         "color": 3,
         "width": 920,
-        "height": 460
+        "height": 496
       }
     }
   ],

@@ -1,4 +1,5 @@
-/* Shon Electronics · דף הכניסה: לוגו עם פתיחה קצרה של ברקים, שם המותג, ושלוש דלתות (מערכת CRM, החנות ופרטי הפרויקט).
+/* Shon Electronics · דף הכניסה: לוגו עם פתיחה קצרה של ברקים וקרוסלת מוצרים מאחוריו, שם המותג באנגלית ובעברית,
+   שורת "חנות פרימיום לאלקטרוניקה חדשנית" ושתי דלתות (מערכת CRM והחנות).
    הבמה תמיד כהה, כמו מסך פתיחה. לכן הצבעים מוגדרים כאן על ה-body, וגוברים על הבהיר/כהה של העמודים האחרים.
    הסרטון (assets/intro/) מתנגן פעם אחת בכל ביקור, בלי קול, ויש לו "דלג". כשהתנועה כבויה: רק הלוגו. */
 
@@ -34,9 +35,48 @@
 /* הלוגו: הסרטון ריבועי, והלוגו בתוכו תופס 46.3% מהרוחב. התמונה הסטטית באותו גודל ובאותו מקום,
    כך שבסוף הסרטון הלוגו נשאר בדיוק איפה שהיה */
 .gate-logo { --box: clamp(15rem, 62vw, 24rem); position: relative; inline-size: var(--box); block-size: var(--box); display: grid; place-items: center; margin-block-end: calc(var(--box) * -.12); }
-.gate-mark { inline-size: 46.3%; block-size: auto; filter: drop-shadow(0 18px 40px rgba(255, 196, 40, .22)); }
+.gate-mark { position: relative; z-index: 2; inline-size: 46.3%; block-size: auto; filter: drop-shadow(0 18px 40px rgba(255, 196, 40, .22)); }
+
+/* קרוסלת המוצרים: פס אחד ברוחב המסך, ממורכז על הלוגו. התמונות כהות מטבען, ולכן הן "נבלעות" ברקע,
+   והאור הכהה שבמרכז (::before) משאיר את הלוגו ברור. הפס זז רק כש-landing.js שכפל אותו (is-running) */
+.gate-reel {
+  --reel-h: calc(var(--box) * .5);
+  position: absolute; z-index: 0; inset-block-start: 50%; left: 50%; inline-size: 100vw; block-size: var(--reel-h);
+  transform: translate(-50%, -50%); overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+.gate-reel-track { display: flex; inline-size: max-content; block-size: 100%; }
+.gate-reel-track img {
+  flex: none; block-size: 100%; inline-size: auto; aspect-ratio: 4 / 3; object-fit: cover;
+  margin-inline-end: clamp(.75rem, 1.6vw, 1.25rem);
+  border-radius: var(--r-lg); border: 1px solid rgba(255, 255, 255, .09); opacity: .62;
+}
+.gate-reel.is-running .gate-reel-track { animation: gate-reel 80s linear infinite; }
+.gate-reel.is-paused .gate-reel-track { animation-play-state: paused; }
+@keyframes gate-reel { to { transform: translateX(-50%); } }
+/* מרכז כהה מאחורי הלוגו, מעל הקרוסלה */
+.gate-logo::before {
+  content: ""; position: absolute; z-index: 1; inset: 6%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(5, 5, 6, .92) 55%, rgba(5, 5, 6, 0));
+}
+:root[data-motion="off"] .gate-reel-track { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .gate-reel-track { animation: none !important; } }
+:root[data-contrast="high"] .gate-reel { display: none; }
+
+/* כפתור עצירה לפס המוצרים (תנועה שנמשכת יותר מ-5 שניות צריכה דרך לעצור אותה) */
+.gate-pause {
+  position: absolute; z-index: 3; inset-block-end: var(--sp-4); inset-inline-start: var(--sp-4);
+  inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid var(--line-strong); background: rgba(10, 10, 12, .72); color: var(--ink); cursor: pointer;
+}
+.gate-pause svg { inline-size: 1.35rem; block-size: 1.35rem; }
+.gate-pause .ic-play, .gate-pause[aria-pressed="true"] .ic-pause { display: none; }
+.gate-pause[aria-pressed="true"] .ic-play { display: block; }
+.gate-pause:hover { border-color: var(--gold); }
+.gate-pause:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .gate-video {
-  position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 50%;
+  position: absolute; z-index: 2; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 50%;
   -webkit-mask-image: radial-gradient(circle, #000 52%, transparent 70%); mask-image: radial-gradient(circle, #000 52%, transparent 70%);
   opacity: 1; transition: opacity 600ms var(--ease-out);
   /* הרקע של הסרטון שחור: ב-screen השחור לא מכסה את האור הזהוב שמאחור, ונשארים רק הלוגו והברקים */
@@ -58,7 +98,14 @@
 .gate-title { display: grid; justify-items: center; gap: .35rem; line-height: 1; font-family: var(--font-h); }
 .gate-name { font-size: clamp(2.6rem, 1.6rem + 5vw, 4.6rem); font-weight: 800; letter-spacing: .14em; margin-inline-end: -.14em; }
 .gate-sub { font-size: clamp(.85rem, .7rem + .6vw, 1.05rem); font-weight: 600; letter-spacing: .62em; margin-inline-end: -.62em; color: var(--ink-2); }
-.gate-line { max-inline-size: 32rem; font-size: var(--fs-md); color: var(--muted); }
+/* השם בעברית: קווים דקים משני הצדדים, בצבע המותג */
+.gate-he {
+  display: flex; align-items: center; gap: .75rem; margin-block-start: .45rem;
+  font-family: var(--font); font-size: clamp(1.05rem, .9rem + .6vw, 1.35rem); font-weight: 700; letter-spacing: .02em; color: var(--gold-ink);
+}
+.gate-he::before, .gate-he::after { content: ""; inline-size: clamp(1.5rem, 4vw, 2.75rem); block-size: 1px; background: currentColor; opacity: .55; }
+.gate-tag { font-size: clamp(1.15rem, 1rem + .7vw, 1.5rem); font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
+.gate-line { max-inline-size: 34rem; font-size: var(--fs-md); color: var(--muted); }
 
 .gate-doors { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3); margin-block-start: var(--sp-3); }
 .gate-doors:focus { outline: none; }
@@ -68,13 +115,14 @@
 .gate-page .btn-ghost:hover { border-color: var(--gold); }
 
 /* הכותרת והכפתורים עולים בעדינות אחרי שהלוגו התחיל */
-.gate-title, .gate-line, .gate-doors { animation: gate-in 900ms var(--ease-out) both; }
-.gate-line { animation-delay: 120ms; }
+.gate-title, .gate-tag, .gate-line, .gate-doors { animation: gate-in 900ms var(--ease-out) both; }
+.gate-tag { animation-delay: 80ms; }
+.gate-line { animation-delay: 160ms; }
 .gate-doors { animation-delay: 240ms; }
 @keyframes gate-in { from { opacity: 0; transform: translateY(10px); } }
-:root[data-motion="off"] .gate-title, :root[data-motion="off"] .gate-line, :root[data-motion="off"] .gate-doors { animation: none; }
+:root[data-motion="off"] .gate-title, :root[data-motion="off"] .gate-tag, :root[data-motion="off"] .gate-line, :root[data-motion="off"] .gate-doors { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="on"]) .gate-title, :root:not([data-motion="on"]) .gate-line, :root:not([data-motion="on"]) .gate-doors { animation: none; }
+  :root:not([data-motion="on"]) .gate-title, :root:not([data-motion="on"]) .gate-tag, :root:not([data-motion="on"]) .gate-line, :root:not([data-motion="on"]) .gate-doors { animation: none; }
 }
 
 .gate-foot { padding: var(--sp-4) 1.25rem calc(var(--sp-4) + env(safe-area-inset-bottom)); text-align: center; font-size: var(--fs-xs); color: var(--muted); }
@@ -85,5 +133,5 @@
 }
 @media print {
   .gate-page { background: #fff; color: #000; }
-  .gate-video, .gate-skip, .gate::before { display: none !important; }
+  .gate-video, .gate-skip, .gate::before, .gate-reel, .gate-pause, .gate-logo::before { display: none !important; }
 }

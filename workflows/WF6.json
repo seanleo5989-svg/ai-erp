@@ -1,0 +1,516 @@
+{
+  "name": "AI-ERP · WF6 העלאת המדיניות ל-Qdrant (טופס ידני, מחליף גרסה קודמת)",
+  "description": "העלאת מסמכי המדיניות (docs/rag) לאוסף policies ב-Qdrant: טופס ידני, חלוקה לפי ##, embeddings, ואז מחיקת הגרסה הקודמת של אותם מסמכים. לא מפורסם (D-15).",
+  "nodes": [
+    {
+      "id": "b32c1c4e-b8ee-440d-8f38-f1d6f87faf19",
+      "name": "טופס העלאת המדיניות",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "authentication": "none",
+        "formTitle": "AI-ERP · העלאת מסמכי המדיניות ל-Qdrant",
+        "formDescription": "בוחרים את כל קובצי ה-Markdown מהתיקייה docs/rag (01 עד 11). README מדולג. כל מסמך שעולה מחליף בבוט את הגרסה הקודמת שלו.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "מסמכי המדיניות (.md)",
+              "fieldName": "docs",
+              "fieldType": "file",
+              "multipleFiles": true,
+              "acceptFileTypes": ".md",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "העלאה ל-Qdrant",
+          "path": "ai-erp-wf6-policies",
+          "ignoreBots": true,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "ההעלאה הסתיימה. הסיכום מופיע ב-n8n, בהרצה האחרונה של WF6."
+            }
+          }
+        }
+      },
+      "webhookId": "cab40bf8-41f6-4585-81ab-7060ea31f7df"
+    },
+    {
+      "id": "d949bbc8-f9b6-403a-a168-57de7aae4c9d",
+      "name": "הגדרות",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "include": "all",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "wf6-qdrant-url",
+              "name": "qdrantUrl",
+              "value": "https://YOUR-CLUSTER.cloud.qdrant.io:6333",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "stripBinary": false
+        }
+      }
+    },
+    {
+      "id": "7e789088-7eda-4061-9f42-aee1d9ef7300",
+      "name": "חלוקה לקטעים",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF6 · חלוקת מסמכי המדיניות לקטעים, לפני ההעלאה ל-Qdrant.\n// הקוד הזה רץ בצומת Code \"חלוקה לקטעים\" ב-WF6 (מצב Run Once for All Items).\n// Why Code: כל קובץ ב-docs/rag מתחיל בכותרת (front matter) עם id, title ו-updated, וכל כותרת ## היא קטע אחד.\n// אין צומת מוכן שקורא את הכותרת, מחלק לפי ##, ושומר לכל קטע את המסמך ואת הכותרת שלו (מזה נבנית שורת המקור בתשובת הבוט).\n// הקוד גם עוצר לפני שמשלמים על embeddings: קובץ לא נכון, מזהה כפול, יותר מדי קטעים או כתובת Qdrant חסרה.\n// הבדיקות המקומיות: tests/wf6-chunks.test.js.\n\nconst MAX_FILES = 20;\nconst MAX_FILE_BYTES = 50 * 1024;\nconst MAX_CHUNKS = 150;\nconst DOC_ID = /^POL-[A-Z]+$/u;\nconst DATE = /^\\d{4}-\\d{2}-\\d{2}$/u;\n\nconst first = $input.first();\nconst settings = first.json || {};\n\nconst qdrantUrl = String(settings.qdrantUrl || '').trim().replace(/\\/+$/u, '');\nif (!/^https:\\/\\/[a-z0-9.-]+(:\\d+)?$/iu.test(qdrantUrl) || /paste|your-cluster/iu.test(qdrantUrl)) {\n  throw new Error('חסרה כתובת Qdrant תקינה בצומת \"הגדרות\". מדביקים את כתובת האשכול, למשל https://xxxx.cloud.qdrant.io:6333');\n}\n\nconst binary = first.binary || {};\nconst keys = Object.keys(binary);\nif (!keys.length) throw new Error('לא הועלו קבצים. בוחרים את קובצי ה-Markdown מהתיקייה docs/rag.');\nif (keys.length > MAX_FILES) throw new Error('הועלו ' + keys.length + ' קבצים. המקסימום הוא ' + MAX_FILES + '.');\n\n// כותרת הקובץ: השורות בין --- ל- --- בתחילתו, בצורה key: value\nfunction readFrontMatter(text, fileName) {\n  const m = /^---\\n([\\s\\S]*?)\\n---\\n?/u.exec(text);\n  if (!m) throw new Error('בקובץ ' + fileName + ' חסרה כותרת (front matter) בין שורות ---.');\n  const meta = {};\n  for (const line of m[1].split('\\n')) {\n    const at = line.indexOf(':');\n    if (at > 0) meta[line.slice(0, at).trim()] = line.slice(at + 1).trim();\n  }\n  return { meta, body: text.slice(m[0].length) };\n}\n\n// כל ## הוא קטע. טקסט לפני ה-## הראשון (חוץ מכותרת #) הופך לקטע עם שם המסמך.\nfunction splitSections(body, title) {\n  const lines = body.split('\\n').filter((l) => !/^#\\s/u.test(l));\n  const sections = [];\n  let current = { heading: title, lines: [] };\n  for (const line of lines) {\n    const h = /^##\\s+(.+?)\\s*$/u.exec(line);\n    if (h) {\n      sections.push(current);\n      current = { heading: h[1], lines: [] };\n    } else {\n      current.lines.push(line);\n    }\n  }\n  sections.push(current);\n  return sections\n    .map((s) => ({ heading: s.heading, body: s.lines.join('\\n').trim() }))\n    .filter((s) => s.body);\n}\n\nconst docs = [];\nconst seen = new Map();\nfor (const key of keys) {\n  const fileName = String(binary[key].fileName || key);\n  if (/^readme\\.md$/iu.test(fileName)) continue; // README מסביר את התיקייה, הוא לא מדיניות\n  if (!/\\.md$/iu.test(fileName)) throw new Error('הקובץ ' + fileName + ' אינו קובץ Markdown (.md).');\n\n  const buffer = await this.helpers.getBinaryDataBuffer(0, key);\n  if (buffer.length > MAX_FILE_BYTES) throw new Error('הקובץ ' + fileName + ' גדול מ-50KB. מחלקים אותו לכמה מסמכים.');\n  const text = buffer.toString('utf8').replace(/^\\uFEFF/u, '').replace(/\\r\\n?/gu, '\\n');\n\n  const { meta, body } = readFrontMatter(text, fileName);\n  if (!DOC_ID.test(meta.id || '')) throw new Error('בקובץ ' + fileName + ' המזהה (id) חסר או לא בפורמט POL-XXX.');\n  if (!meta.title) throw new Error('בקובץ ' + fileName + ' חסרה כותרת (title).');\n  if (!DATE.test(meta.updated || '')) throw new Error('בקובץ ' + fileName + ' תאריך העדכון (updated) חסר או לא בפורמט YYYY-MM-DD.');\n  if (seen.has(meta.id)) throw new Error('המזהה ' + meta.id + ' מופיע גם ב-' + seen.get(meta.id) + ' וגם ב-' + fileName + '.');\n  seen.set(meta.id, fileName);\n\n  const sections = splitSections(body, meta.title);\n  if (!sections.length) throw new Error('בקובץ ' + fileName + ' אין תוכן אחרי הכותרת.');\n  docs.push({ fileName, meta, sections });\n}\nif (!docs.length) throw new Error('לא נמצא אף מסמך מדיניות (רק README?). בוחרים את קובצי 01–11 מ-docs/rag.');\n\ndocs.sort((a, b) => a.fileName.localeCompare(b.fileName));\nconst runId = String($execution.id);\nconst uploadedAt = new Date().toISOString();\n\nconst out = [];\nfor (const doc of docs) {\n  doc.sections.forEach((s, i) => {\n    out.push({\n      json: {\n        docId: doc.meta.id,\n        title: doc.meta.title,\n        heading: s.heading,\n        section: i + 1,\n        updated: doc.meta.updated,\n        file: doc.fileName,\n        runId,\n        uploadedAt,\n        qdrantUrl, // בלי / בסוף. צמתי ה-HTTP שאחרי ההעלאה קוראים אותה מכאן\n        text: s.heading + '\\n' + s.body,\n      },\n    });\n  });\n}\nif (out.length > MAX_CHUNKS) throw new Error('יצאו ' + out.length + ' קטעים. המקסימום הוא ' + MAX_CHUNKS + ', כדי לשמור על עלות ה-embeddings.');\n\nreturn out;\n"
+      }
+    },
+    {
+      "id": "3167fcdd-7761-4ecd-b494-2cdab89a883c",
+      "name": "העלאה ל-Qdrant",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.4,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "policies"
+        },
+        "embeddingBatchSize": 100
+      },
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "e8c7deca-6ae2-4375-af4c-a3b0f86a5546",
+      "name": "Embeddings (OpenAI)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        600,
+        240
+      ],
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {
+          "dimensions": 1536
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "id": "3a3811ae-bcb5-49fa-85e8-f1465034b9ac",
+      "name": "טוען הקטעים",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        820,
+        240
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.text }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "docId",
+                "value": "={{ $json.docId }}"
+              },
+              {
+                "name": "title",
+                "value": "={{ $json.title }}"
+              },
+              {
+                "name": "heading",
+                "value": "={{ $json.heading }}"
+              },
+              {
+                "name": "section",
+                "value": "={{ $json.section }}"
+              },
+              {
+                "name": "updated",
+                "value": "={{ $json.updated }}"
+              },
+              {
+                "name": "file",
+                "value": "={{ $json.file }}"
+              },
+              {
+                "name": "runId",
+                "value": "={{ $json.runId }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "52e6ae93-77d1-410e-9628-64fd52c62332",
+      "name": "חלוקת קטע ארוך",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        860,
+        440
+      ],
+      "parameters": {
+        "chunkSize": 1200,
+        "chunkOverlap": 120,
+        "options": {
+          "splitCode": "markdown"
+        }
+      }
+    },
+    {
+      "id": "5a174eb2-5b54-48f5-b0da-443fcc270457",
+      "name": "אינדקס: מזהה מסמך",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('חלוקה לקטעים').first().json.qdrantUrl }}/collections/policies/index?wait=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{ \"field_name\": \"metadata.docId\", \"field_schema\": \"keyword\" }",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "c5e7510a-0f01-4611-94c1-bd41cdcd41cf",
+      "name": "אינדקס: מזהה הרצה",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1260,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('חלוקה לקטעים').first().json.qdrantUrl }}/collections/policies/index?wait=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{ \"field_name\": \"metadata.runId\", \"field_schema\": \"keyword\" }",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "9622244f-ac2e-415a-9979-ff8023a32814",
+      "name": "מחיקת הגרסה הקודמת",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('חלוקה לקטעים').first().json.qdrantUrl }}/collections/policies/points/delete?wait=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [{ key: 'metadata.docId', match: { any: [...new Set($('חלוקה לקטעים').all().map(i => i.json.docId))] } }], must_not: [{ key: 'metadata.runId', match: { value: $('חלוקה לקטעים').first().json.runId } }] } }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "70577169-7606-4fad-ace8-698005285a9c",
+      "name": "סיכום",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1700,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "wf6-docs",
+              "name": "documents",
+              "value": "={{ [...new Set($('חלוקה לקטעים').all().map(i => i.json.docId))].join(', ') }}",
+              "type": "string"
+            },
+            {
+              "id": "wf6-chunks",
+              "name": "chunks",
+              "value": "={{ $('חלוקה לקטעים').all().length }}",
+              "type": "number"
+            },
+            {
+              "id": "wf6-collection",
+              "name": "collection",
+              "value": "policies",
+              "type": "string"
+            },
+            {
+              "id": "wf6-run",
+              "name": "runId",
+              "value": "={{ $('חלוקה לקטעים').first().json.runId }}",
+              "type": "string"
+            },
+            {
+              "id": "wf6-cleanup",
+              "name": "oldVersionRemoved",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "2266b191-6d57-428d-a0b1-fcf795f2e17e",
+      "name": "Sticky Note efda501a",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        -160
+      ],
+      "parameters": {
+        "content": "## WF6 · העלאת המדיניות ל-Qdrant\nמכניס את מסמכי המדיניות (docs/rag בריפו) לאוסף `policies`, שממנו בוט השירות עונה.\n**איך מריצים:** \"Execute workflow\" ← נפתח טופס ← בוחרים את קובצי 01–11 מ-docs/rag ← \"העלאה ל-Qdrant\".\n**לא מפרסמים** (D-15): רץ רק ידנית, ורק כשמסמך משתנה. embeddings עולים כסף בכל הרצה.\nכל ## במסמך הוא קטע אחד, עם המסמך והכותרת שלו. מזה נבנית שורת המקור בתשובת הבוט.",
+        "color": 4,
+        "width": 992,
+        "height": 320
+      }
+    },
+    {
+      "id": "bae9ac34-0eca-43ec-87fa-32bfa685568b",
+      "name": "Sticky Note 007eadb1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        192
+      ],
+      "parameters": {
+        "content": "### הגדרות\nכתובת האשכול ב-Qdrant Cloud, עם :6333 בסוף. המפתח לא כאן: הוא ב-credential \"AI-ERP Qdrant\".",
+        "color": 3,
+        "width": 320,
+        "height": 130
+      }
+    },
+    {
+      "id": "602bb28a-ff76-4016-a9d4-73d5d71c9bdf",
+      "name": "Sticky Note ed215d29",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1008,
+        -160
+      ],
+      "parameters": {
+        "content": "### החלפה בלי חור\nקודם מעלים את הגרסה החדשה, ורק אחר כך מוחקים את הקטעים הישנים של אותם מסמכים (מזהה הרצה אחר).\nאם ההעלאה נכשלת, הגרסה הקודמת נשארת והבוט ממשיך לענות. מסמך שלא הועלה הפעם לא נמחק.",
+        "color": 5,
+        "width": 832,
+        "height": 320
+      }
+    }
+  ],
+  "connections": {
+    "טופס העלאת המדיניות": {
+      "main": [
+        [
+          {
+            "node": "הגדרות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הגדרות": {
+      "main": [
+        [
+          {
+            "node": "חלוקה לקטעים",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חלוקה לקטעים": {
+      "main": [
+        [
+          {
+            "node": "העלאה ל-Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "העלאה ל-Qdrant": {
+      "main": [
+        [
+          {
+            "node": "אינדקס: מזהה מסמך",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings (OpenAI)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "העלאה ל-Qdrant",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "טוען הקטעים": {
+      "ai_document": [
+        [
+          {
+            "node": "העלאה ל-Qdrant",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חלוקת קטע ארוך": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "טוען הקטעים",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "אינדקס: מזהה מסמך": {
+      "main": [
+        [
+          {
+            "node": "אינדקס: מזהה הרצה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "אינדקס: מזהה הרצה": {
+      "main": [
+        [
+          {
+            "node": "מחיקת הגרסה הקודמת",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מחיקת הגרסה הקודמת": {
+      "main": [
+        [
+          {
+            "node": "סיכום",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID",
+    "timezone": "Asia/Jerusalem",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false
+}

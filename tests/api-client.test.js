@@ -277,3 +277,27 @@ test('סנכרון: במצב הדגמה לא נרשם כלום, ושתי קרי�
   assert.equal(rb.orderId, 'ORD-0019');
   assert.deepEqual(calls, ['order.create']);
 });
+
+/* ---------- טקסט התשובה בצ'אט באתר ---------- */
+test('צ\'אט באתר: שורת המקור של טלגרם לא מוצגת ללקוח, והתשובה עצמה נשארת', () => {
+  assert.equal(api.webChatText('משלוח לחיפה לוקח 2–4 ימי עסקים.\n\n📄 לפי: משלוחים'), 'משלוח לחיפה לוקח 2–4 ימי עסקים.');
+  assert.equal(api.webChatText('יש לנו LG OLED evo C5 ב-9,990 ₪.\nאיזה גודל מתאים לכם?\n\n📦 לפי: קטלוג המוצרים'), 'יש לנו LG OLED evo C5 ב-9,990 ₪.\nאיזה גודל מתאים לכם?');
+  assert.equal(api.webChatText('Delivery takes 2–4 business days.\n\n📄 Source: Shipping'), 'Delivery takes 2–4 business days.');
+  // ה-AI הוסיף שורת מקור משלו, והקוד הוסיף עוד אחת: שתיהן יורדות
+  assert.equal(api.webChatText('אפשר להחזיר תוך 14 יום.\n📄 לפי: החזרות\n\n📄 לפי: החזרות וביטולים'), 'אפשר להחזיר תוך 14 יום.');
+});
+
+test('צ\'אט באתר: 📄 באמצע התשובה, או בלי "לפי:", לא נמחק', () => {
+  const mid = 'החשבונית 📄 לפי: מספר הזמנה נשלחת במייל.\nעוד משהו?';
+  assert.equal(api.webChatText(mid), mid);
+  assert.equal(api.webChatText('המסמך מצורף 📄'), 'המסמך מצורף 📄');
+  assert.equal(api.webChatText('שלחנו את החשבונית 📄 לפי: המייל שלכם'), 'שלחנו את החשבונית 📄 לפי: המייל שלכם');
+  assert.equal(api.webChatText('אין לי מידע מדויק על זה. להעביר לנציג?'), 'אין לי מידע מדויק על זה. להעביר לנציג?');
+});
+
+test('צ\'אט באתר: /human של טלגרם הופך לכפתור "נציג אנושי"', () => {
+  assert.equal(api.webChatText('אפשר לנסות שוב, או לכתוב /human לנציג.'), 'אפשר לנסות שוב, או ללחוץ על "נציג אנושי" בראש החלון.');
+  assert.equal(api.webChatText('לנציג אנושי כותבים /human בכל שלב.'), 'לנציג אנושי לוחצים על "נציג אנושי" בראש החלון.');
+  assert.equal(api.webChatText('Please try again, or type /human for an agent.'), 'Please try again, or press "נציג אנושי" at the top of the chat.');
+  assert.equal(api.webChatText(null), '');
+});

@@ -9,7 +9,12 @@
 למה עותק ולא הריפו הקיים:
     - בהיסטוריה הישנה של git יש מזהי Airtable אמיתיים. עותק חדש = קומיט אחד, בלי היסטוריה.
     - העותק נבנה מהקומיט האחרון (git archive HEAD), לא מהקבצים בתיקייה. מה שלא נשמר בקומיט לא עולה.
-    - קבצים פנימיים של עבודת הצוות עם Codex (יומני משימות עם נתיבים במחשב של שון) לא נכנסים.
+    - הריפו הציבורי מציג רק את המוצר: החנות, מערכת הצוות, התהליכים והתיעוד שלהם.
+      מסמכי העבודה (סטטוס, בדיקות, תיעוד בנייה, עבודת הצוות עם Codex) נשארים בריפו המקומי (EXCLUDE).
+    - קבצים תחת publish/ מחליפים בעותק את הקובץ באותו נתיב (README נקי, ארכיטקטורה, החלטות וכו').
+      התיקייה publish/ עצמה לא עולה.
+    - TRIM מסיר ממסמכים שעולים כמו שהם שורות וסעיפים של מצב עבודה. כלל שלא מצא את הטקסט שלו
+      עוצר את הבנייה, כדי ששינוי במסמך המקור לא ידליף בשקט.
 
 הבדיקה עוצרת (קוד 1) אם בעותק נמצא: נתיב אישי, כתובת מייל אמיתית, כתובת ה-instance של n8n,
 כתובת אשכול Qdrant, מזהה Airtable אמיתי, token של בוט טלגרם או מפתח API. סריקת הסודות של
@@ -49,6 +54,24 @@ EXCLUDE = [
     "scripts/codex_task.sh",
     "team.cmd",
     "docs/lecture-notes.md",  # ציטוטי מרצה. כבר ב-.gitignore, כאן ליתר ביטחון
+    # מסמכי עבודה: מצב, בדיקות והרצות, תיעוד בנייה. נשארים בריפו המקומי ובמדריך הפרטי
+    "STATUS.md",
+    "AGENTS.md",
+    "app/DESIGN.md",
+    "docs/brief.md",
+    "docs/edge-cases.md",
+    "docs/front-guide.md",
+    "docs/bot-tests.md",
+    "docs/qa-report.md",
+    "docs/system-check.md",
+    "docs/system-map.md",
+    "docs/workflow-inventory.md",
+    "docs/image-prompts.md",
+    "scripts/product_images.py",
+    "config/submission.json",
+    "scripts/check_submission.py",
+    "tests/test_check_submission.py",
+    "publish/*",  # שכבת ההחלפה עצמה (OVERLAY_DIR)
     "config/*.local.json",
     "backups/*",
     "data/private/*",
@@ -56,6 +79,52 @@ EXCLUDE = [
     ".env.*",
 ]
 KEEP = [".env.example"]
+
+# קובץ ב-publish/<נתיב> מחליף בעותק את <נתיב> (או נוסף, אם אין כזה)
+OVERLAY_DIR = "publish"
+
+# ניקוי מסמכים שעולים כמו שהם. לכל קובץ רשימת פעולות, לפי הסדר:
+#   ("intro", טקסט)        מחליף את מה שבין כותרת H1 לכותרת ## הראשונה
+#   ("replace", ישן, חדש)  מחרוזת מדויקת
+#   ("re", דפוס, חדש)      regex (MULTILINE)
+#   ("drop_line", התחלה)   מוחק שורות שמתחילות בטקסט הזה
+#   ("drop_section", כותרת) מוחק את הכותרת ואת כל מה שתחתיה עד כותרת באותה רמה או גבוהה ממנה
+# פעולה שלא מצאה את הטקסט שלה עוצרת את הבנייה.
+TRIM: dict[str, list[tuple[str, ...]]] = {
+    "docs/service-bot.md": [
+        ("intro", "בוט שירות הלקוחות של Shon Electronics. עונה בטלגרם ובצ'אט באתר, מתוך מדיניות החנות וקטלוג המוצרים, "
+                  "ומציג הזמנה רק אחרי אימות. שני workflows ב-n8n:\n"
+                  "- **WF5 · בוט שירות לקוחות בטלגרם:** הדלת מטלגרם.\n"
+                  "- **WF5b · המוח של בוט השירות:** sub-workflow אחד לטלגרם ולאתר. כל ההחלטות נמצאות בו.\n"),
+        ("replace", "הקוד ב-n8n נבדק כזהה לקבצים (סכום ביקורת של כל צומת Code, 06.12). הבנייה מחדש:", "הבנייה מחדש:"),
+        ("replace", "זו תוספת על R37 (D-18 ב-docs/decisions.md, ממתינה לאישור של שון).", "(D-18 ב-[decisions.md](decisions.md))"),
+        ("re", r"\*\*הוא נשמר רק בהרצות אמיתיות\*\*, לא בהרצת בדיקה מהעורך\..*$",
+               "הוא נשמר רק כשה-workflow פעיל, לא בהרצת בדיקה מהעורך."),
+        ("drop_line", "- **הספים כוילו מול 30 שאלות אמיתיות"),
+        ("drop_line", "- **ענף התקלה ב-WF5 לא נבדק**"),
+        ("replace", "חזרה ללקוח מתוך טלגרם עוד לא נבנתה.", "מענה ללקוח בטלגרם מתוך מערכת הצוות לא נכלל בגרסה הזאת."),
+        ("drop_section", "## 7. מה צריך לפני הרצה אמיתית"),
+        ("replace", "## 8. טקסטים להעתקה ל-BotFather", "## 7. טקסטים להעתקה ל-BotFather"),
+        ("re", r"^\*\*`/setuserpic`\*\*:.*$", "**`/setuserpic`**: שולחים את תמונת הפרופיל של הבוט."),
+    ],
+    "docs/manager-bot.md": [
+        ("intro", "בוט פרטי לבעל העסק: **WF9 · בוט מנהל בטלגרם**. נעול לבעלים, 8 דוחות ודוח יומי ב-19:00.\n"),
+        ("re", r" העלות להודעה ב-WF9 עוד לא נמדדה\..*$", ""),
+        ("replace", "- **רץ רק כש-WF9 מפורסם.** כל עוד הוא לא מפורסם, אין דוח יומי.", "- הדוח היומי רץ כש-WF9 פעיל ב-n8n."),
+        ("drop_section", "## 7. לפני פרסום"),
+        ("replace", "## 8. טקסטים להעתקה ל-BotFather", "## 7. טקסטים להעתקה ל-BotFather"),
+        ("drop_section", "## 9. בדיקות"),
+        ("replace", "## 10. קבצים", "## 8. קבצים"),
+    ],
+    "docs/rag/07-hours-contact.md": [
+        ("re", r"^source: .*$", "source: עמוד יצירת הקשר בחנות, app/store/store.js (צור קשר, אזור אישי)"),
+    ],
+    ".gitignore": [
+        ("re", r"^# הערות פרטיות מהמפגשים.*\ndocs/lecture-notes\.md\n\n?", ""),
+        ("re", r"^# הגדרות מקומיות של המחשב של שון.*$", "# הגדרות מקומיות (מזהי החשבון ב-n8n)"),
+        ("re", r"^# פלט בנייה עם מזהי החשבון.*$", "# פלט בנייה עם מזהי החשבון. התבנית בגיט, והפלט נבנה מקומית (scripts/build_wf*.py)"),
+    ],
+}
 
 # דפוסים שאסור שיופיעו בעותק. כל אחד: (שם, regex)
 LEAKS = [
@@ -73,6 +142,8 @@ SCAN_SKIP = {"tests/test_make_public_copy.py"}
 # ממלאי מקום שמותר שיופיעו (החלק הראשון של הכתובת)
 # כתובות בדויות שמופיעות בבדיקות (tests/api-client.test.js, tests/test_system_check.py). לא instance אמיתי
 PLACEHOLDER_HOSTS = {"your-n8n-instance", "xxx", "xxxx", "your-cluster", "example-cluster", "example", "example-shop", "demo", "demo-shop"}
+# כתובת השרת של החנות ציבורית בכוונה (D-21), ומותרת רק בקובץ ההגדרות של האתר. בכל קובץ אחר היא עדיין נחסמת
+PUBLIC_ON_PURPOSE = {("app/shared/js/api-config.js", "ה-instance של n8n")}
 TEXT_SUFFIXES = {".md", ".js", ".json", ".py", ".html", ".css", ".txt", ".cmd", ".sh", ".svg", ".yml", ".yaml", ".example", ""}
 
 
@@ -80,6 +151,58 @@ def excluded(path: str) -> bool:
     if path in KEEP:
         return False
     return any(fnmatch.fnmatch(path, pat) for pat in EXCLUDE)
+
+
+def _drop_section(text: str, heading: str) -> str:
+    """מוחק כותרת Markdown ואת התוכן שלה, עד הכותרת הבאה ברמה שלה או גבוהה ממנה (לא בתוך בלוק קוד)."""
+    lines = text.split("\n")
+    try:
+        start = lines.index(heading)
+    except ValueError:
+        raise ValueError("לא נמצאה הכותרת: " + heading) from None
+    level = len(heading) - len(heading.lstrip("#"))
+    end, fence = len(lines), False
+    for i in range(start + 1, len(lines)):
+        line = lines[i]
+        if line.startswith("```"):
+            fence = not fence
+            continue
+        if not fence and line.startswith("#"):
+            hashes = len(line) - len(line.lstrip("#"))
+            if hashes <= level and line[hashes:hashes + 1] == " ":
+                end = i
+                break
+    return "\n".join(lines[:start] + lines[end:])
+
+
+def apply_trim(path: str, text: str) -> str:
+    """מפעיל את כללי TRIM של הקובץ. כלל שלא מצא את הטקסט שלו זורק ValueError."""
+    rules = TRIM.get(path)
+    if not rules:
+        return text
+    crlf = "\r\n" in text
+    text = text.replace("\r\n", "\n")
+    for rule in rules:
+        kind = rule[0]
+        if kind == "intro":
+            new, n = re.subn(r"\A(# [^\n]*\n\n).*?(?=^## )", lambda m: m.group(1) + rule[1] + "\n", text, count=1, flags=re.S | re.M)
+        elif kind == "replace":
+            n = text.count(rule[1])
+            new = text.replace(rule[1], rule[2])
+        elif kind == "re":
+            new, n = re.subn(rule[1], rule[2], text, flags=re.M)
+        elif kind == "drop_line":
+            kept = [ln for ln in text.split("\n") if not ln.startswith(rule[1])]
+            n = text.count("\n") + 1 - len(kept)
+            new = "\n".join(kept)
+        elif kind == "drop_section":
+            new, n = _drop_section(text, rule[1]), 1
+        else:
+            raise ValueError("כלל לא מוכר: " + kind)
+        if not n:
+            raise ValueError(f"{path}: הכלל {rule[:2]} לא מצא את הטקסט שלו")
+        text = new
+    return text.replace("\n", "\r\n") if crlf else text
 
 
 def scan_text(text: str) -> list[tuple[str, str]]:
@@ -110,6 +233,8 @@ def scan_dir(out: Path) -> list[tuple[str, int, str, str]]:
             continue
         for no, line in enumerate(lines, 1):
             for name, hit in scan_text(line):
+                if (rel, name) in PUBLIC_ON_PURPOSE:
+                    continue
                 found.append((rel, no, name, hit))
     return found
 
@@ -124,19 +249,41 @@ def build(out: Path, force: bool) -> list[str]:
         shutil.rmtree(out, onexc=_force_remove)
     out.mkdir(parents=True, exist_ok=True)
     raw = subprocess.run(["git", "archive", "--format=tar", "HEAD"], cwd=ROOT, capture_output=True, check=True).stdout
-    written, skipped = [], []
+    files: dict[str, bytes] = {}
+    overlay: dict[str, bytes] = {}
+    skipped = []
+    prefix = OVERLAY_DIR + "/"
     with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
         for member in tar.getmembers():
             if not member.isfile():
                 continue
+            data = tar.extractfile(member).read()
+            if member.name.startswith(prefix):
+                overlay[member.name[len(prefix):]] = data
+                continue
             if excluded(member.name):
                 skipped.append(member.name)
                 continue
-            target = out / member.name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(tar.extractfile(member).read())
-            written.append(member.name)
+            files[member.name] = data
+    replaced = sorted(p for p in overlay if p in files)
+    files.update(overlay)
+    for path in TRIM:
+        if path not in files:
+            raise SystemExit("❌ כלל TRIM לקובץ שלא נמצא בעותק: " + path)
+        if path in overlay:
+            raise SystemExit("❌ הקובץ גם ב-publish/ וגם ב-TRIM. בוחרים אחד: " + path)
+        try:
+            files[path] = apply_trim(path, files[path].decode("utf-8")).encode("utf-8")
+        except ValueError as e:
+            raise SystemExit("❌ " + str(e)) from None
+    for name, data in files.items():
+        target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    written = sorted(files)
     print(f"📦 נכתבו {len(written)} קבצים ל-{out}")
+    print(f"🔁 הוחלפו מ-{OVERLAY_DIR}/: {len(replaced)} ({', '.join(replaced)}). נוספו: {len(overlay) - len(replaced)}")
+    print(f"✂️  נוקו לפי TRIM: {', '.join(TRIM)}")
     print(f"🚫 לא נכנסו {len(skipped)} קבצים פנימיים: " + ", ".join(sorted(skipped)))
     return written
 

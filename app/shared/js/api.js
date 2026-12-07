@@ -1,5 +1,5 @@
 /* Shon Electronics · לקוח ה-API מול n8n (WF13). משותף לחנות ולמערכת הצוות.
-   - כתובת הבסיס: ממלא מקום ב-api-config.js. הכתובת האמיתית נשמרת רק בדפדפן (localStorage), מוזנת במערכת הצוות.
+   - כתובת הבסיס: מ-api-config.js. כתובת שהוזנה במערכת הצוות (localStorage) גוברת עליה בדפדפן הזה.
    - קוד הצוות: רק ב-sessionStorage של הלשונית, נשלח בכותרת x-aierp-key. אף פעם לא ב-localStorage ולא בקוד.
    - כל קריאה: POST עם JSON, מגבלת זמן (ברירת מחדל 8 שניות), ושגיאות בעברית בלי פרטים טכניים.
    - דחייה עסקית (HTTP 200 עם ok:false) עוברת כמו שהיא, עם ה-message מהשרת.
@@ -329,9 +329,25 @@
     }
   }
 
+  /* תשובת העוזר כפי שהיא מוצגת בצ'אט באתר. השרת מחזיר אותה תשובה לטלגרם ולאתר:
+     - שורת המקור בסוף ("📄 לפי: …" / "📦 לפי: קטלוג המוצרים") נשארת בטלגרם וביומן הצוות, ובאתר לא מוצגת ללקוח
+     - "/human" של טלגרם הופך לכפתור "נציג אנושי" שבראש חלון הצ'אט */
+  const SOURCE_LINE = /(?:^|\n)\s*(?:📄|📦)[ \t]*(?:לפי|Source)[ \t]*:[^\n]*\s*$/u;
+  function webChatText(value) {
+    let s = text(value);
+    while (SOURCE_LINE.test(s)) s = s.replace(SOURCE_LINE, '');
+    return s
+      .replace(/או לכתוב \/human לנציג/gu, 'או ללחוץ על "נציג אנושי" בראש החלון')
+      .replace(/לנציג אנושי כותבים \/human( בכל שלב)?/gu, 'לנציג אנושי לוחצים על "נציג אנושי" בראש החלון')
+      .replace(/,? ?or type \/human for an agent/giu, ', or press "נציג אנושי" at the top of the chat')
+      .replace(/For a human agent, type \/human( at any time)?/giu, 'For a human agent, press "נציג אנושי" at the top of the chat')
+      .replace(/\/human/gu, '"נציג אנושי"')
+      .trim();
+  }
+
   return {
     KEYS, MESSAGES, STAFF_HEADER,
-    normalizeBaseUrl, mapResponse, reachedServer,
+    normalizeBaseUrl, mapResponse, reachedServer, webChatText,
     createApiClient, buildOrderPayload, buildPaymentPayload, createStoreSync, describeSync,
   };
 });

@@ -174,3 +174,40 @@ test('אימוג\'י מקור שה-AI הוסיף בסוף התשובה נמחק:
   const b = answer(context([SHIPPING]), { output: { answer: '2–4 ימי עסקים. 📦', sourceDocId: 'POL-SHIPPING', confident: true } });
   assert.ok(!b.reply.includes('📦'));
 });
+
+
+// 07.12: הרצה 924. "עזרה בקניית טלוויזיה": הטלוויזיה קיבלה 0.294, עכבר 0.301 ושעון 0.296. הכל מתחת ל-0.45
+const SETTINGS3 = { minScore: 0.45, minScoreTopic: 0.33, minScoreProduct: 0.2, topK: 4 };
+const catHit = (productId, name, category, score) => ({ document: { pageContent: name + '\nקטגוריה: ' + category + '\nמחיר: 9,990 ₪ כולל מע"מ', metadata: { productId, name, category, price: 9990, inStock: true } }, score });
+const TV_GUARD = { ...GUARD, text: 'אני רוצה עזרה בקניית טלוויזיה', query: 'אני רוצה עזרה בקניית טלוויזיה', searchQuery: 'אני רוצה עזרה בקניית טלוויזיה', productCategories: ['מסכים וטלוויזיות'], productQuery: 'מסכים וטלוויזיות · אני רוצה עזרה בקניית טלוויזיה' };
+const RUN_924 = [
+  catHit('SE-AC-8001', 'Logitech MX Master 3S עכבר אלחוטי', 'אביזרים ומקלדות', 0.30146506),
+  catHit('SE-WR-7003', 'Samsung Galaxy Watch8 44 מ"מ', 'שעונים חכמים', 0.29574764),
+  catHit('SE-DS-5003', "LG OLED evo C5 65 אינץ'", 'מסכים וטלוויזיות', 0.29441273),
+];
+
+test('שאלה על סוג מוצר: מוצר מאותה קטגוריה נכנס מ-minScoreProduct, מוצר מקטגוריה אחרת לא', () => {
+  const c = context([hit('POL-FAQ', 'שאלות נפוצות', 'כללי', 'טקסט', 0.402)], RUN_924, SETTINGS3, TV_GUARD);
+  assert.equal(c.hasContext, true);
+  assert.deepEqual(c.sources.map((s) => s.id), ['SE-DS-5003']);
+  assert.ok(c.context.includes('LG OLED evo C5'));
+  assert.ok(!c.context.includes('Logitech') && !c.context.includes('POL-FAQ'));
+  const a = answer(c, { output: { answer: "יש לנו LG OLED evo C5 65 אינץ' ב-9,990 ₪. מה התקציב שלכם?", sourceDocId: 'SE-DS-5003', confident: true } });
+  assert.equal(a.kind, 'answer');
+  assert.match(a.reply, /📦 לפי: קטלוג המוצרים$/u);
+});
+
+test('בלי קטגוריה מהשומר אותן תוצאות עדיין "אין לי מידע" (אין שינוי לשאלות אחרות)', () => {
+  const g = { ...TV_GUARD, productCategories: [], productQuery: TV_GUARD.searchQuery };
+  assert.equal(context([{}], RUN_924, SETTINGS3, g).kind, 'noinfo');
+  const old = { ...TV_GUARD };
+  delete old.productCategories;
+  assert.equal(context([{}], RUN_924, SETTINGS3, old).kind, 'noinfo');
+});
+
+test('גם מאותה קטגוריה יש רצפה: מתחת ל-minScoreProduct לא נכנס, והרצפה ניתנת לשינוי ב"הגדרות"', () => {
+  const weak = [catHit('SE-DS-5003', "LG OLED evo C5 65 אינץ'", 'מסכים וטלוויזיות', 0.15)];
+  assert.equal(context([{}], weak, SETTINGS3, TV_GUARD).kind, 'noinfo');
+  assert.equal(context([{}], weak, { ...SETTINGS3, minScoreProduct: 0.1 }, TV_GUARD).hasContext, true);
+  assert.equal(context([{}], weak, SETTINGS, TV_GUARD).kind, 'noinfo');
+});

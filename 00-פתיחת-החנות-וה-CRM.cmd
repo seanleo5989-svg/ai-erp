@@ -18,7 +18,7 @@ echo   Landing page : %URL%
 echo   Store        : %URL%store/
 echo   Staff CRM    : %URL%crm/
 echo.
-echo   Demo sign-in details: docs\front-guide.md
+echo   Demo sign-in: one-click buttons on the sign-in screens
 echo.
 netstat -ano | findstr /r /c:"127.0.0.1:%PORT% .*LISTENING" >nul
 if not errorlevel 1 (

@@ -68,6 +68,12 @@
               "name": "isQueue",
               "value": "={{ ($json.workflow?.name ?? \"\").includes(\"WF8\") }}",
               "type": "boolean"
+            },
+            {
+              "id": "e8",
+              "name": "ownerChatId",
+              "value": "",
+              "type": "string"
             }
           ]
         }
@@ -361,10 +367,67 @@
         -560
       ],
       "parameters": {
-        "content": "## WF-ERR · טיפול בשגיאות (רמה 3)\n**מה הוא עושה:** n8n מפעיל אותו כש-workflow אחר של AI-ERP נופל בהרצה אמיתית (לא בהרצת בדיקה).\n- **שגיאה בתהליך** (Error Trigger): מקבל את שם ה-workflow, הצומת האחרון, ההודעה והקישור להרצה\n- **פרטי השגיאה** (Set): מסדר לשדות של ErrorLog. נפילה של WF8 = חומרה High\n- 📝 **רישום ב-ErrorLog** · ErrorLog: Summary, Workflow, Node, Message, ExecutionUrl, Severity, Status = Open\n- **שגיאה בתור ההפקה?** ממשיכים רק אם נפל WF8\n- 📥 **מסמכים תקועים בהפקה** · Invoices עם Status = Processing\n- 📝 **שחרור הנעילה** · Invoices: Status = Error עם סיבה, כדי שהתור לא ייחסם\n\n**מצב:** מפורסם 02.12, ומחובר ל-WF1 ול-WF8 (בהגדרות שלהם, Error Workflow). מתעורר רק כש-WF1 או WF8 נופלים אחרי שהם מפורסמים. התראה בטלגרם: שלב 4.\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה",
+        "content": "## WF-ERR · טיפול בשגיאות (רמה 3)\n**מה הוא עושה:** n8n מפעיל אותו כש-workflow אחר של AI-ERP נופל בהרצה אמיתית (לא בהרצת בדיקה).\n- **שגיאה בתהליך** (Error Trigger): מקבל את שם ה-workflow, הצומת האחרון, ההודעה והקישור להרצה\n- **פרטי השגיאה** (Set): מסדר לשדות של ErrorLog. נפילה של WF8 = חומרה High. כאן גם ownerChatId (אותו מספר כמו ב-WF9)\n- 📝 **רישום ב-ErrorLog** · ErrorLog: Summary, Workflow, Node, Message, ExecutionUrl, Severity, Status = Open\n- **יש למי להתריע?** → **התראה לבעלים בטלגרם** (בוט המנהל). ownerChatId ריק = מדלגים. כשל בשליחה לא עוצר כלום\n- **שגיאה בתור ההפקה?** ממשיכים רק אם נפל WF8\n- 📥 **מסמכים תקועים בהפקה** · Invoices עם Status = Processing\n- 📝 **שחרור הנעילה** · Invoices: Status = Error עם סיבה, כדי שהתור לא ייחסם\n\n**מקרא:** 📥 קורא מטבלה · 📝 כותב לטבלה",
         "color": 3,
         "width": 1300,
         "height": 760
+      }
+    },
+    {
+      "id": "11d22365-90d8-483d-8870-24d2b17be0e5",
+      "name": "יש למי להתריע?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ String($('פרטי השגיאה').first().json.ownerChatId || '').trim() }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d504562e-13d8-4f0c-b2df-b239bf399553",
+      "name": "התראה לבעלים בטלגרם",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        220
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('פרטי השגיאה').first().json.ownerChatId }}",
+        "text": "={{ '⚠️ תקלה ב-AI-ERP (' + $('פרטי השגיאה').first().json.Severity + ')\\n' + 'Workflow: ' + $('פרטי השגיאה').first().json.Workflow + '\\n' + 'צומת: ' + $('פרטי השגיאה').first().json.Node + '\\n' + String($('פרטי השגיאה').first().json.Message).slice(0, 300) + '\\n' + 'נרשם ב-ErrorLog. הפרטים: /errors בבוט המנהל' + ($('פרטי השגיאה').first().json.ExecutionUrl ? '\\n' + $('פרטי השגיאה').first().json.ExecutionUrl : '') }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "5914bdd8-5f30-4d26-8cf6-88bb97f6e26d",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram · מנהל"
+        }
       }
     }
   ],
@@ -398,6 +461,11 @@
             "node": "שגיאה בתור ההפקה?",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "יש למי להתריע?",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -418,6 +486,17 @@
         [
           {
             "node": "שחרור הנעילה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יש למי להתריע?": {
+      "main": [
+        [
+          {
+            "node": "התראה לבעלים בטלגרם",
             "type": "main",
             "index": 0
           }

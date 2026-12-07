@@ -37,12 +37,65 @@ class LeakScanTest(unittest.TestCase):
         self.assertClean("options.appendAttribution = false")
         self.assertClean("shop@example.com")
 
+    def test_server_address_allowed_only_in_site_config(self):
+        import tempfile
+        host = "https://myshop123.app.n8n.cloud/webhook"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "app/shared/js").mkdir(parents=True)
+            (root / "app/shared/js/api-config.js").write_text("baseUrl: '" + host + "'\n", encoding="utf-8")
+            (root / "README.md").write_text("server " + host + "\n", encoding="utf-8")
+            found = m.scan_dir(root)
+        self.assertEqual([f[0] for f in found], ["README.md"])
+
     def test_internal_files_are_excluded(self):
         for path in ["docs/handoff/C1.md", "docs/tasks/C5.md", "docs/TASKS.md", "scripts/team.py", "team.cmd",
                      "config/n8n.local.json", ".env", ".env.local", "docs/lecture-notes.md"]:
             self.assertTrue(m.excluded(path), path)
         for path in [".env.example", "README.md", "docs/rag/01-shipping.md", "workflows/WF1.json", "config/n8n.example.json"]:
             self.assertFalse(m.excluded(path), path)
+
+    def test_work_docs_stay_private(self):
+        for path in ["STATUS.md", "AGENTS.md", "app/DESIGN.md", "docs/bot-tests.md", "docs/qa-report.md", "docs/system-map.md",
+                     "docs/front-guide.md", "docs/edge-cases.md", "config/submission.json", "publish/README.md"]:
+            self.assertTrue(m.excluded(path), path)
+        for path in ["docs/decisions.md", "docs/service-bot.md", "docs/manager-bot.md", "docs/schema.md", "app/store/store.js"]:
+            self.assertFalse(m.excluded(path), path)
+
+
+class TrimTest(unittest.TestCase):
+    def run_rules(self, rules, text):
+        m.TRIM["_t.md"] = rules
+        try:
+            return m.apply_trim("_t.md", text)
+        finally:
+            del m.TRIM["_t.md"]
+
+    def test_intro_replace_and_drop(self):
+        text = ("# כותרת\n\nמצב: בבנייה\nהרצה 712\n\n## 1. א\nטוב\nשורה לא כויל\n"
+                "## 2. בדיקות\n```\n# לא כותרת\n```\nפנימי\n### 2.1 תת\nגם פנימי\n## 3. ב\nסוף\n")
+        out = self.run_rules([
+            ("intro", "פתיח נקי.\n"),
+            ("drop_line", "שורה לא"),
+            ("drop_section", "## 2. בדיקות"),
+            ("replace", "## 3. ב", "## 2. ב"),
+        ], text)
+        self.assertEqual(out, "# כותרת\n\nפתיח נקי.\n\n## 1. א\nטוב\n## 2. ב\nסוף\n")
+
+    def test_keeps_crlf(self):
+        self.assertEqual(self.run_rules([("replace", "ישן", "חדש")], "א\r\nישן\r\n"), "א\r\nחדש\r\n")
+
+    def test_rule_that_finds_nothing_stops_the_build(self):
+        with self.assertRaises(ValueError):
+            self.run_rules([("replace", "לא קיים", "x")], "טקסט")
+        with self.assertRaises(ValueError):
+            self.run_rules([("drop_section", "## אין")], "# א\n\n## ב\n")
+
+    @unittest.skipUnless((m.ROOT / m.OVERLAY_DIR).is_dir(), "רק בריפו המקומי, לא בעותק הציבורי")
+    def test_rules_match_the_current_docs(self):
+        for path in m.TRIM:
+            text = (m.ROOT / path).read_text(encoding="utf-8")
+            m.apply_trim(path, text)  # זורק אם כלל לא מצא את הטקסט שלו
 
 
 if __name__ == "__main__":

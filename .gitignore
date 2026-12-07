@@ -23,13 +23,10 @@ playwright-report/
 Thumbs.db
 desktop.ini
 
-# הערות פרטיות מהמפגשים (ציטוטי מרצה) — לא לריפו הציבורי
-docs/lecture-notes.md
-
-# הגדרות מקומיות של המחשב של שון (נתיבים אישיים, מזהי n8n) — לא לריפו הציבורי
+# הגדרות מקומיות (מזהי החשבון ב-n8n)
 config/*.local.json
 __pycache__/
 
-# פלט בנייה עם מזהי החשבון (K7, C5). התבנית בגיט, הפלט נבנה מקומית: python scripts/build_wf1.py --check
+# פלט בנייה עם מזהי החשבון. התבנית בגיט, והפלט נבנה מקומית (scripts/build_wf*.py)
 workflows/src/*.sdk.js
 !workflows/src/*.sdk.template.js

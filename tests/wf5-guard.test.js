@@ -274,3 +274,31 @@ test('searchQuery: שאלה באנגלית מקבלת לחיפוש את מילו
   const he = one('תוך כמה זמן מגיע משלוח?');
   assert.equal(he.searchQuery, he.query);
 });
+
+
+// 07.12: "אני רוצה עזרה בקניית טלוויזיה" קיבל "אין לי מידע" (הרצה 924). השומר מזהה עכשיו קטגוריה בקטלוג
+test('שאלה על סוג מוצר: קטגוריה מהקטלוג נכנסת ל-productCategories ול-productQuery, והשאלה עצמה לא משתנה', () => {
+  const tv = one('אני רוצה עזרה בקניית טלוויזיה');
+  assert.equal(tv.route, 'ask');
+  assert.deepEqual(tv.productCategories, ['מסכים וטלוויזיות']);
+  assert.equal(tv.productQuery, 'מסכים וטלוויזיות · אני רוצה עזרה בקניית טלוויזיה');
+  assert.equal(tv.searchQuery, tv.query);
+  assert.ok(!tv.prompt.includes('מסכים וטלוויזיות'));
+  assert.deepEqual(one('Do you sell headphones?').productCategories, ['אודיו']);
+  assert.deepEqual(one('I need a TV for my living room').productCategories, ['מסכים וטלוויזיות']);
+  assert.deepEqual(one('מחפש טלפון חדש').productCategories, ['סמארטפונים']);
+  assert.deepEqual(one('יש לכם טלפונים של סמסונג?').productCategories, ['סמארטפונים']);
+  assert.deepEqual(one('שעון חכם לריצה').productCategories, ['שעונים חכמים']);
+  assert.deepEqual(one('Do you have a laptop for gaming?').productCategories, ['מחשבים ניידים', 'גיימינג']);
+});
+
+test('בלי סוג מוצר: productCategories ריק ו-productQuery = searchQuery. "מספר הטלפון" ו"בטלפון" אינם שאלה על טלפון', () => {
+  for (const q of ['כמה זמן לוקח משלוח לחיפה?', 'מה מספר הטלפון שלכם?', 'אפשר להזמין בטלפון?', 'טלפון של שירות הלקוחות', 'מה שעות הפתיחה?']) {
+    const r = one(q);
+    assert.equal(r.route, 'ask', q);
+    assert.deepEqual(r.productCategories, [], q);
+    assert.equal(r.productQuery, r.searchQuery, q);
+  }
+  const en = one('What is your return policy?');
+  assert.equal(en.productQuery, en.searchQuery);
+});

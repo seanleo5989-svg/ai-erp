@@ -1,0 +1,413 @@
+{
+  "name": "AI-ERP · WF5 בוט שירות לקוחות בטלגרם (דלת למוח WF5b)",
+  "description": "בוט שירות הלקוחות בטלגרם: מקבל הודעה בשיחה פרטית, שולח למוח WF5b ומחזיר את התשובה (עם תפריט ב-/start).",
+  "nodes": [
+    {
+      "id": "f0a7e8d0-4b83-4e45-a58b-fa8a147ea710",
+      "name": "טלגרם נכנס",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "webhookId": "4672252b-208e-44f2-8c55-ecb6a389ea5e",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram · שירות לקוחות"
+        }
+      }
+    },
+    {
+      "id": "3d9cf05d-d686-44e3-96b3-ca14ea594f40",
+      "name": "בדיקת ההודעה",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF5 · צומת Code \"בדיקת ההודעה\" (Run Once for All Items). הדלת של טלגרם אל המוח (WF5b).\n//   - רק שיחה פרטית עם הבוט. בקבוצה או בערוץ הבוט לא עונה בכלל\n//   - הודעה מבוט אחר ← מתעלמים\n//   - תמונה, קול, מדבקה או קובץ ← נשלח למוח כטקסט ריק, והמוח עונה \"כרגע אפשר לכתוב לנו רק בטקסט\"\n//   - מזהה השיחה למוח ולזיכרון: tg:<chat id>. כל לקוח עם זיכרון משלו\n// Why Code: סינון סוג השיחה, השולח וסוג ההודעה, ובניית מזהה השיחה, בצומת אחד שנבדק מקומית.\n// הבדיקות המקומיות: tests/wf5-telegram.test.js\nconst MAX_RAW = 4000; // הגבול האמיתי (1,000 תווים) נאכף במוח, עם הודעה ללקוח\nconst out = [];\nfor (const item of $input.all()) {\n  const u = (item && item.json) || {};\n  const m = u.message;\n  if (!m || !m.chat || m.chat.id === undefined || m.chat.id === null) continue;\n  if (m.chat.type !== 'private') continue;\n  if (m.from && m.from.is_bot) continue;\n  const chatId = String(m.chat.id);\n  if (!/^-?\\d{1,20}$/u.test(chatId)) continue;\n  const hasText = typeof m.text === 'string';\n  const text = hasText ? m.text.slice(0, MAX_RAW) : '';\n  out.push({\n    json: {\n      chatId,\n      sessionId: 'tg:' + chatId,\n      channel: 'telegram',\n      text,\n      nonText: !hasText,\n      isStart: /^\\/(start|menu|help)(@\\w+)?(\\s|$)/iu.test(text.trim()),\n    },\n  });\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "135011c2-22c9-429d-906b-eba792141c50",
+      "name": "מוח סוכן השירות",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF5b_WORKFLOW_ID",
+          "cachedResultName": "AI-ERP · WF5b מוח סוכן השירות"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "channel": "telegram",
+            "sessionId": "={{ $json.sessionId }}",
+            "text": "={{ $json.text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "fdca4243-0ff2-4bdd-8fab-882d882494dd",
+      "name": "להציג תפריט?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $('בדיקת ההודעה').item.json.isStart }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6f2b0596-2f77-456f-b699-c905c96402e2",
+      "name": "שליחת תשובה עם תפריט",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        980,
+        100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('בדיקת ההודעה').item.json.chatId }}",
+        "text": "={{ String($json.reply || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "replyKeyboard",
+        "replyKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📦 ההזמנה שלי"
+                  },
+                  {
+                    "text": "🚚 משלוחים"
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "↩️ החזרות"
+                  },
+                  {
+                    "text": "🛡️ אחריות"
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "💳 תשלום"
+                  },
+                  {
+                    "text": "🙋 נציג"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyKeyboardOptions": {
+          "resize_keyboard": true
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "webhookId": "3626479d-6a2d-41c9-aa1e-8627adaf55cf",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram · שירות לקוחות"
+        }
+      }
+    },
+    {
+      "id": "dfbee8ab-6622-4f46-88fb-dbedf672307a",
+      "name": "שליחת תשובה",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        980,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('בדיקת ההודעה').item.json.chatId }}",
+        "text": "={{ String($json.reply || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "webhookId": "f643ec66-1467-4d5e-b490-74884e434ff3",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram · שירות לקוחות"
+        }
+      }
+    },
+    {
+      "id": "2c4af311-5d98-4101-9143-7cdc3da8b005",
+      "name": "הודעת תקלה ללקוח",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        592
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('בדיקת ההודעה').item.json.chatId }}",
+        "text": "יש תקלה זמנית אצלנו. אפשר לנסות שוב בעוד כמה דקות, או לכתוב /human לנציג.",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "927e4f69-9e6d-4101-90d5-4ef8bd0c77cc",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram · שירות לקוחות"
+        }
+      }
+    },
+    {
+      "id": "a48cad49-ef87-467a-a290-4f58942b58f2",
+      "name": "רישום התקלה",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        980,
+        592
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "WF5: המוח (WF5b) לא החזיר תשובה. הלקוח קיבל הודעת תקלה."
+      }
+    },
+    {
+      "id": "6addb087-1244-4f41-bd38-ac481849bba7",
+      "name": "Sticky Note 440faa6a",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        112
+      ],
+      "parameters": {
+        "content": "## WF5 · בוט שירות הלקוחות בטלגרם\nהדלת של טלגרם בלבד. כל ההחלטות (מדיניות, הזמנות, נציג, הגבלות) במוח: **WF5b**.\nרק שיחה פרטית. קבוצה, ערוץ או בוט אחר ← אין תשובה. תמונה או קול ← המוח עונה \"רק טקסט\".\nמזהה השיחה: tg:<chat id>. לכל לקוח זיכרון משלו (10 הודעות). ההסבר המלא: docs/service-bot.md",
+        "color": 4,
+        "width": 400,
+        "height": 352
+      }
+    },
+    {
+      "id": "3e7642a7-ef1b-4c4a-aa6e-8434d8741c8f",
+      "name": "Sticky Note 5fadc247",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        688,
+        -32
+      ],
+      "parameters": {
+        "content": "### תשובה ללקוח\n/start, /menu או /help ← התשובה עם כפתורי התפריט. כל השאר ← תשובה רגילה (התפריט נשאר פתוח בטלגרם).\nהטקסט מנוקה מתווי HTML לפני שליחה.",
+        "color": 5,
+        "width": 448,
+        "height": 496
+      }
+    },
+    {
+      "id": "d0aae8ad-7c26-41ed-85cc-aca95721eb5f",
+      "name": "Sticky Note 5c9ccc61",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        688,
+        480
+      ],
+      "parameters": {
+        "content": "### ❗ המוח נכשל\nהלקוח מקבל הודעת תקלה קצרה, וההרצה נעצרת עם שגיאה כדי שה-Error workflow ירשום אותה.",
+        "color": 3,
+        "width": 448,
+        "height": 288
+      }
+    }
+  ],
+  "connections": {
+    "טלגרם נכנס": {
+      "main": [
+        [
+          {
+            "node": "בדיקת ההודעה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת ההודעה": {
+      "main": [
+        [
+          {
+            "node": "מוח סוכן השירות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מוח סוכן השירות": {
+      "main": [
+        [
+          {
+            "node": "להציג תפריט?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "הודעת תקלה ללקוח",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "להציג תפריט?": {
+      "main": [
+        [
+          {
+            "node": "שליחת תשובה עם תפריט",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "שליחת תשובה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הודעת תקלה ללקוח": {
+      "main": [
+        [
+          {
+            "node": "רישום התקלה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID",
+    "timezone": "Asia/Jerusalem",
+    "callerPolicy": "none"
+  },
+  "pinData": {},
+  "active": false
+}

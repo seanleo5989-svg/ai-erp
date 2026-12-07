@@ -79,3 +79,44 @@
   // אם הסרטון לא התחיל תוך 2.5 שניות (רשת איטית), מוותרים עליו
   setTimeout(function () { if (!finished && video.currentTime === 0) fail(); }, 2500);
 }());
+
+/* קרוסלת המוצרים מאחורי הלוגו: משכפלים את הפס פעם אחת כדי שהלולאה תהיה רציפה, ורק אז מפעילים תנועה.
+   בלי JavaScript, או כשהתנועה כבויה, נשאר פס סטטי. כפתור העצירה מופיע רק כשיש תנועה */
+(function () {
+  'use strict';
+
+  var reel = document.querySelector('[data-reel]');
+  var btn = document.querySelector('[data-reel-pause]');
+  if (!reel) return;
+  var track = reel.querySelector('.gate-reel-track');
+  if (!track) return;
+
+  function motionOk() {
+    var m = document.documentElement.getAttribute('data-motion');
+    if (m === 'on') return true;
+    if (m === 'off') return false;
+    return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  var items = Array.prototype.slice.call(track.children);
+  items.forEach(function (img) { track.appendChild(img.cloneNode(true)); });
+
+  function sync() {
+    var on = motionOk();
+    reel.classList.toggle('is-running', on);
+    if (btn) btn.hidden = !on;
+  }
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var paused = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      reel.classList.toggle('is-paused', paused);
+    });
+  }
+  new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (mq.addEventListener) mq.addEventListener('change', sync);
+  }
+  sync();
+}());

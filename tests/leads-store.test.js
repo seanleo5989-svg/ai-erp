@@ -186,3 +186,25 @@ test('reset מוחק רק את מפתח ההדגמה שנבחר', async () => {
   assert.equal(storage.raw(key), undefined);
   assert.equal(storage.raw('other'), 'keep');
 });
+
+test('replaceAll: ייבוא מקובץ מחליף את כל הלידים, רק עם שדות של ליד; ליד לא תקין או מזהה כפול לא משנים כלום', async () => {
+  const storage = fakeStorage();
+  const store = storeFor(storage);
+  await store.create(input(), {});
+  const before = storage.raw('aierp-demo-leads-v1');
+  const good = [
+    { id: 'a1', Name: 'דנה כהן', Email: 'dana@example.com', Phone: '050-111-2233', Status: 'Contacted', Source: 'Form', Interest: 'מחשב', Extra: '<script>' },
+    { id: 'a2', Name: 'יוסי לוי', Email: 'yossi@example.com', Phone: '', Status: 'New', Source: 'App', Interest: '' },
+  ];
+  assert.equal((await store.replaceAll([good[0], { ...good[1], id: 'a1' }])).ok, false, 'duplicate id');
+  assert.equal((await store.replaceAll([{ ...good[0], Email: 'not-an-email' }])).ok, false, 'invalid lead');
+  assert.equal((await store.replaceAll('x')).ok, false);
+  assert.equal(storage.raw('aierp-demo-leads-v1'), before, 'nothing changed');
+  const r = await store.replaceAll(good);
+  assert.equal(r.ok, true);
+  assert.equal(r.count, 2);
+  const { leads } = await storeFor(storage).list();
+  assert.deepEqual(leads.map((l) => l.id), ['a1', 'a2']);
+  assert.equal('Extra' in leads[0], false, 'unknown fields are dropped');
+  assert.equal(leads[0].Status, 'Contacted');
+});

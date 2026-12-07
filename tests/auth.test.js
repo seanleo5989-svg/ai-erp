@@ -1,6 +1,6 @@
 'use strict';
 // בדיקות לכניסה עם שם משתמש וסיסמה (app/shared/js/auth-core.js + store-db.js).
-// הסיסמאות כאן הן סיסמאות ההצגה של הפרויקט, הכתובות גם ב-docs/front-guide.md. בקוד האתר נשמרת רק טביעה.
+// הסיסמאות כאן הן סיסמאות ההצגה של הפרויקט, הכתובות גם בקובץ הכניסה המהירה (app/shared/js/demo-logins.js). בקוד האתר נשמרת רק טביעה.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -118,7 +118,7 @@ test('checkout: an order with an existing email does not sign in or change that 
 });
 
 test('privacy: no plain passwords in the site code, and no password hash in the customer data export', () => {
-  // סיסמאות ההצגה מופיעות בגלוי רק בקובץ הכניסה המהירה (demo-logins.js), כמו ב-docs/front-guide.md. בשאר הקוד ובנתונים: אף פעם
+  // סיסמאות ההצגה מופיעות בגלוי רק בקובץ הכניסה המהירה (demo-logins.js). בשאר הקוד ובנתונים: אף פעם
   const appDir = path.join(__dirname, '..', 'app');
   const jsFiles = fs.readdirSync(appDir, { recursive: true }).filter((f) => /\.(js|html)$/u.test(f) && !/demo-logins\.js$/u.test(f));
   assert.ok(jsFiles.length > 10);
@@ -142,9 +142,11 @@ test('staff: a space around the password (phone keyboards) does not block sign-i
 test('demo logins: the quick sign-in buttons use the documented demo accounts', async () => {
   require('../app/shared/js/demo-logins.js');
   const demo = globalThis.SE_DEMO_LOGINS;
-  const guide = fs.readFileSync(path.join(__dirname, '..', 'docs', 'front-guide.md'), 'utf8');
+  // מדריך ההצגה (docs/front-guide.md), אם הוא נמצא בעותק: הסיסמאות בו חייבות להתאים לכפתורים
+  const guidePath = path.join(__dirname, '..', 'docs', 'front-guide.md');
+  const guide = fs.existsSync(guidePath) ? fs.readFileSync(guidePath, 'utf8') : null;
   for (const a of demo.staff) {
-    assert.ok(guide.includes(a.password), `${a.username} matches docs/front-guide.md`);
+    if (guide !== null) assert.ok(guide.includes(a.password), `${a.username} matches docs/front-guide.md`);
     const { db } = makeDb();
     assert.equal((await db.session.staffSignIn(a.username, a.password)).ok, true, a.username);
   }

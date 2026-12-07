@@ -219,3 +219,78 @@ test('live chat: handoff opens a chat with the transcript and a task, staff repl
   assert.equal(again.tasks().find((t) => t.id === task.id).status, 'done');
   assert.equal(again.chatSay(r.chat.id, { from: 'staff', text: 'עוד משהו' }).ok, false);
 });
+
+test('stock moves: reason, note and history; outgoing cannot exceed stock; count sets the real number', () => {
+  const storage = memory();
+  const db = makeDb(storage);
+  const sku = 'SE-LT-1001';
+  const start = db.product(sku).stock;
+  const out = db.moveStock(sku, { reason: 'transfer_out', qty: 2, note: 'סניף צפון', by: 'manager' });
+  assert.equal(out.ok, true);
+  assert.equal(db.product(sku).stock, start - 2);
+  assert.deepEqual([out.move.delta, out.move.before, out.move.after, out.move.by], [-2, start, start - 2, 'manager']);
+  assert.equal(db.moveStock(sku, { reason: 'repair_out', qty: 999 }).errors.qty.includes('אין מספיק'), true);
+  assert.ok(db.moveStock(sku, { reason: 'other_out', qty: 1 }).errors.note, 'other_out needs a note');
+  assert.ok(db.moveStock(sku, { reason: 'order', qty: 1 }).errors.reason, 'automatic reasons are not manual');
+  assert.ok(db.moveStock(sku, { reason: 'count', qty: '' }).errors.qty, 'empty count is not zero');
+  assert.ok(db.moveStock(sku, { reason: 'receive', qty: 0 }).errors.qty);
+  assert.equal(db.moveStock(sku, { reason: 'count', qty: 10 }).move.delta, 10 - (start - 2));
+  assert.equal(db.moveStock(sku, { reason: 'count', qty: 10 }).unchanged, true, 'same count records nothing');
+  assert.equal(db.setStock(sku, 7).ok, true);
+  const again = makeDb(storage);
+  assert.equal(again.product(sku).stock, 7, 'persisted');
+  assert.deepEqual(again.stockMoves(sku).map((m) => m.reason), ['count', 'count', 'transfer_out']);
+});
+
+test('stock moves: an order and its cancellation are recorded automatically', () => {
+  const db = makeDb();
+  const before = db.product('SE-AC-8001').stock;
+  const r = db.placeOrder(GOOD);
+  assert.equal(r.ok, true);
+  const m = db.stockMoves('SE-AC-8001')[0];
+  assert.deepEqual([m.reason, m.delta, m.before, m.ref], ['order', -1, before, r.order.id]);
+  assert.equal(db.updateOrderStatus(r.order.id, 'cancelled', { by: 'sales' }).ok, true);
+  const c = db.stockMoves('SE-AC-8001')[0];
+  assert.deepEqual([c.reason, c.delta, c.after, c.by], ['order_cancel', 1, before, 'sales']);
+});
+
+test('documents: every tax document from every order, newest first, with its order and customer', () => {
+  const db = makeDb();
+  const docs = db.documents();
+  const expected = db.orders().reduce((n, o) => n + (o.documents || []).length, 0);
+  assert.equal(docs.length, expected);
+  assert.ok(docs.length > 0);
+  for (let i = 1; i < docs.length; i += 1) assert.ok(String(docs[i - 1].issuedAt) >= String(docs[i].issuedAt));
+  docs.forEach((d) => { assert.ok(d.orderId && d.customerId && d.number && d.type, JSON.stringify(d)); });
+  assert.ok(docs.some((d) => d.amount < 0 && d.type === 'חשבונית זיכוי'), 'credit notes are included');
+});
+
+test('export/import: no password hashes in the file, bad files change nothing, import keeps a backup and restore undoes it', () => {
+  const storage = memory();
+  const db = makeDb(storage);
+  const file = db.exportSnapshot();
+  assert.equal(file.kind, 'ai-erp-store');
+  assert.equal('credentials' in file.state, false);
+  assert.equal('pendingSignIn' in file.state, false);
+  const before = JSON.stringify(db.snapshot());
+  assert.equal(db.importSnapshot('{not json').ok, false);
+  assert.equal(db.importSnapshot({ ...file, state: { ...file.state, dataVersion: 'other' } }).ok, false);
+  assert.equal(db.importSnapshot({ ...file, state: { ...file.state, products: file.state.products.concat([{ sku: 'SE-XX-0000', stock: 1 }]) } }).ok, false, 'unknown product');
+  assert.equal(db.importSnapshot({ ...file, state: { ...file.state, products: file.state.products.map((p, i) => (i === 0 ? { ...p, stock: -1 } : p)) } }).ok, false, 'negative stock');
+  const dupOrders = file.state.orders.concat([file.state.orders[0]]);
+  assert.equal(db.importSnapshot({ ...file, state: { ...file.state, orders: dupOrders } }).ok, false, 'duplicate order id');
+  assert.equal(JSON.stringify(db.snapshot()), before, 'rejected files change nothing');
+
+  const edited = JSON.parse(JSON.stringify(file));
+  edited.state.products.find((p) => p.sku === 'SE-LT-1001').stock = 3;
+  const r = db.importSnapshot(JSON.stringify(edited));
+  assert.equal(r.ok, true);
+  assert.equal(r.summary.products, DATA.products.length);
+  assert.equal(db.product('SE-LT-1001').stock, 3);
+  assert.ok(Object.keys(db.snapshot().credentials || {}).length > 0, 'passwords stay from the current state');
+  assert.equal(db.backupInfo().ok, true);
+  assert.equal(db.restoreBackup().ok, true);
+  assert.equal(db.product('SE-LT-1001').stock, JSON.parse(before).products.find((p) => p.sku === 'SE-LT-1001').stock);
+  assert.equal(db.restoreBackup().ok, true, 'restore can be undone');
+  assert.equal(db.product('SE-LT-1001').stock, 3);
+});

@@ -17,6 +17,25 @@
   const SESSION_KEY = 'se-session-v1';
   const SCHEMA = 1;
   const RETURN_DAYS = 14;
+  // ייצוא וייבוא: קובץ JSON שאפשר לתקן ביד ולהחזיר. גבול גודל, כדי שקובץ שגוי לא יתקע את הדפדפן
+  const BACKUP_KIND = 'ai-erp-store';
+  const IMPORT_MAX_CHARS = 5000000;
+
+  /* תנועות מלאי: לכל שינוי יש סיבה, כמות, הערה, מי ומתי. sign: 1 נכנס, -1 יוצא, 0 = ספירה (הכמות היא המלאי החדש).
+     manual: false = נרשם אוטומטית (הזמנה, ביטול), ולא נבחר ידנית בטופס */
+  const STOCK_REASONS = {
+    receive: { label: 'קבלת סחורה מספק', sign: 1, manual: true },
+    transfer_in: { label: 'העברה מסניף אחר', sign: 1, manual: true },
+    repair_back: { label: 'חזרה מתיקון', sign: 1, manual: true },
+    transfer_out: { label: 'העברה לסניף אחר', sign: -1, manual: true },
+    repair_out: { label: 'שליחה לתיקון', sign: -1, manual: true },
+    damaged: { label: 'פגום או אבד', sign: -1, manual: true },
+    supplier_return: { label: 'החזרה לספק', sign: -1, manual: true },
+    other_out: { label: 'הוצאה אחרת (חובה הערה)', sign: -1, manual: true, noteRequired: true },
+    count: { label: 'ספירת מלאי (המלאי בפועל)', sign: 0, manual: true },
+    order: { label: 'הזמנה מהאתר', sign: -1, manual: false },
+    order_cancel: { label: 'ביטול הזמנה', sign: 1, manual: false },
+  };
 
   const ORDER_STATUS = {
     received: { label: 'התקבלה, ממתינה לתשלום', short: 'התקבלה', open: true, step: 0 },
@@ -255,6 +274,7 @@
       chats: [],
       tasks,
       automations,
+      stockMoves: [],
       counters: {
         order: Math.max(...orders.map((o) => Number(o.id.replace(/\D/gu, '')))),
         invoice: invoiceNo,
@@ -373,6 +393,16 @@
       return created;
     }
 
+    /* רישום תנועת מלאי בתוך next (לפני commit). before/after נשמרים כדי שאפשר יהיה לשחזר מה קרה */
+    function addMoveTo(next, move) {
+      if (!Array.isArray(next.stockMoves)) next.stockMoves = [];
+      next.counters.stockMove = (Number(next.counters.stockMove) || 0) + 1;
+      const rec = { id: `STM-${pad(next.counters.stockMove, 4)}`, at: now().toISOString(), note: '', by: 'system', ref: null, ...move };
+      next.stockMoves.unshift(rec);
+      next.stockMoves = next.stockMoves.slice(0, 500);
+      return rec;
+    }
+
     /* ---------- קריאה ---------- */
     const read = {
       snapshot: () => clone(state),
@@ -407,6 +437,11 @@
       ticketsFor: (customerId) => clone(state.tickets.filter((t) => t.customerId === customerId)),
       tasks: () => clone(state.tasks),
       automations: () => clone(state.automations),
+      stockReasons: () => clone(STOCK_REASONS),
+      stockMoves: (sku) => clone((Array.isArray(state.stockMoves) ? state.stockMoves : []).filter((m) => !sku || m.sku === sku)),
+      // כל מסמכי המס מכל ההזמנות, מהחדש לישן: חשבונית מס, חשבונית מס-קבלה וחשבונית זיכוי
+      documents: () => clone(state.orders.flatMap((o) => (o.documents || []).map((d) => ({ ...d, orderId: o.id, customerId: o.customerId, orderStatus: o.status, paymentMethod: o.payment && o.payment.method })))
+        .sort((a, b) => String(b.issuedAt).localeCompare(String(a.issuedAt)) || Number(b.number) - Number(a.number))),
       allowedNext: (status) => (TRANSITIONS[status] || []).slice(),
       returnWindow(order) {
         const delivered = (order.timeline || []).filter((e) => e.status === 'delivered').pop();
@@ -625,7 +660,11 @@
       next.orders.unshift(order);
       lines.forEach((l) => {
         const p = next.products.find((x) => x.sku === l.sku);
-        if (!p.preorder) p.stock = Math.max(0, p.stock - l.qty);
+        if (!p.preorder) {
+          const before = p.stock;
+          p.stock = Math.max(0, p.stock - l.qty);
+          addMoveTo(next, { sku: p.sku, reason: 'order', delta: p.stock - before, before, after: p.stock, by: 'customer', ref: id });
+        }
       });
       if (requestId) next.requests[requestId] = id;
       // סיסמה מהקופה נשמרת רק לחשבון חדש. לחשבון קיים לא מחליפים סיסמה מהקופה
@@ -682,7 +721,11 @@
       if (status === 'cancelled') {
         order.lines.forEach((l) => {
           const p = next.products.find((x) => x.sku === l.sku);
-          if (p && !l.preorder) p.stock += l.qty;
+          if (p && !l.preorder) {
+            const before = p.stock;
+            p.stock += l.qty;
+            addMoveTo(next, { sku: p.sku, reason: 'order_cancel', delta: l.qty, before, after: p.stock, by: info.by || 'staff', ref: id });
+          }
         });
         if (order.payment.status === 'paid') {
           next.counters.invoice += 1;
@@ -997,15 +1040,123 @@
       return { ok: true, customer: clone(c) };
     }
 
-    function setStock(sku, stock) {
-      const n = Math.floor(Number(stock));
-      if (!Number.isFinite(n) || n < 0 || n > 9999) return { ok: false, error: 'מלאי חייב להיות מספר שלם בין 0 ל-9999' };
+    function setStock(sku, stock, by) {
+      return moveStock(sku, { reason: 'count', qty: stock, by });
+    }
+
+    /* תנועת מלאי ידנית. reason מתוך STOCK_REASONS (רק manual). qty: כמות חיובית, ובספירה: המלאי שנספר בפועל.
+       יציאה לא יכולה להיות גדולה מהמלאי. הערה עד 200 תווים, וחובה ב"הוצאה אחרת" */
+    function moveStock(sku, input) {
+      const q = input || {};
+      const r = STOCK_REASONS[q.reason];
+      if (!r || !r.manual) return { ok: false, errors: { reason: 'נא לבחור סוג תנועה' } };
+      const blank = q.qty === '' || q.qty === null || q.qty === undefined;
+      const n = blank ? NaN : Number(q.qty);
+      const note = text(q.note).slice(0, 200);
+      const errors = {};
+      if (!Number.isInteger(n) || n < (r.sign === 0 ? 0 : 1) || n > 9999) errors.qty = r.sign === 0 ? 'המלאי שנספר: מספר שלם בין 0 ל-9999' : 'כמות: מספר שלם בין 1 ל-9999';
+      if (r.noteRequired && note.length < 2) errors.note = 'בהוצאה אחרת צריך לכתוב למה';
       const next = clone(state);
       const p = next.products.find((x) => x.sku === sku);
-      if (!p) return { ok: false, error: 'המוצר לא נמצא' };
-      p.stock = n;
+      if (!p) return { ok: false, errors: { sku: 'המוצר לא נמצא' } };
+      if (!errors.qty && r.sign < 0 && n > p.stock) errors.qty = `אין מספיק במלאי: יש ${p.stock}`;
+      if (Object.keys(errors).length) return { ok: false, errors };
+      const before = p.stock;
+      p.stock = r.sign === 0 ? n : before + r.sign * n;
+      if (r.sign === 0 && p.stock === before) return { ok: true, unchanged: true, stock: before };
+      const move = addMoveTo(next, { sku, reason: q.reason, delta: p.stock - before, before, after: p.stock, note, by: text(q.by) || 'staff' });
       commit(next, { type: 'product', id: sku });
-      return { ok: true };
+      return { ok: true, move: clone(move), stock: p.stock };
+    }
+
+    /* ---------- ייצוא וייבוא (תיקונים ידניים) ----------
+       הייצוא לא כולל טביעות סיסמה ובקשות כניסה. הייבוא מחליף את כל הנתונים בדפדפן הזה, אחרי בדיקה,
+       ושומר קודם עותק של המצב הנוכחי ב-se-store-v1-backup, כדי שאפשר יהיה לחזור */
+    function exportSnapshot() {
+      const { credentials, pendingSignIn, ...rest } = clone(state);
+      return { kind: BACKUP_KIND, schema: SCHEMA, dataVersion: data.version, exportedAt: now().toISOString(), state: rest };
+    }
+
+    function checkSnapshot(input) {
+      const fail = (message) => ({ ok: false, error: message });
+      let obj = input;
+      if (typeof obj === 'string') {
+        if (obj.length > IMPORT_MAX_CHARS) return fail('הקובץ גדול מדי');
+        try { obj = JSON.parse(obj); } catch (error) { return fail('זה לא קובץ JSON תקין'); }
+      }
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return fail('מבנה הקובץ לא מוכר');
+      const st = obj.kind === BACKUP_KIND ? obj.state : obj;
+      if (!st || typeof st !== 'object' || Array.isArray(st)) return fail('בקובץ אין נתוני מערכת');
+      if (st.schema !== SCHEMA) return fail('הקובץ ממבנה נתונים אחר');
+      if (st.dataVersion !== data.version) return fail('הקובץ מגרסת נתונים אחרת של החנות. ייצאו קובץ חדש מהמערכת הנוכחית');
+      const arrays = ['products', 'customers', 'orders', 'payments', 'tickets', 'tasks', 'automations'];
+      const missing = arrays.filter((k) => !Array.isArray(st[k]));
+      if (missing.length) return fail(`חסרות רשימות בקובץ: ${missing.join(', ')}`);
+      if (!st.counters || typeof st.counters !== 'object') return fail('חסרים המונים (counters) בקובץ');
+      const skus = new Set(data.products.map((x) => x.sku));
+      for (const x of st.products) {
+        if (!x || !skus.has(x.sku)) return fail(`מוצר לא מוכר בקובץ: ${x && x.sku ? x.sku : '?'}`);
+        if (!Number.isInteger(x.stock) || x.stock < 0 || x.stock > 9999) return fail(`מלאי לא תקין למוצר ${x.sku}`);
+      }
+      const ids = new Set();
+      for (const o of st.orders) {
+        if (!o || typeof o.id !== 'string' || !/^SE-\d+$/u.test(o.id) || ids.has(o.id)) return fail(`הזמנה לא תקינה או כפולה בקובץ: ${o && o.id ? o.id : '?'}`);
+        if (!Array.isArray(o.lines) || !ORDER_STATUS[o.status] || !o.payment || typeof o.payment !== 'object') return fail(`חסרים פרטים בהזמנה ${o.id}`);
+        if (o.documents !== undefined && !Array.isArray(o.documents)) return fail(`רשימת המסמכים בהזמנה ${o.id} לא תקינה`);
+        ids.add(o.id);
+      }
+      const cust = new Set();
+      for (const c of st.customers) {
+        if (!c || typeof c.id !== 'string' || cust.has(c.id)) return fail(`לקוח לא תקין או כפול בקובץ: ${c && c.id ? c.id : '?'}`);
+        cust.add(c.id);
+      }
+      const docs = st.orders.reduce((n, o) => n + (o.documents || []).length, 0);
+      return { ok: true, state: st, summary: { products: st.products.length, customers: st.customers.length, orders: st.orders.length, documents: docs, tasks: st.tasks.length, stockMoves: Array.isArray(st.stockMoves) ? st.stockMoves.length : 0 } };
+    }
+
+    function backupCurrent() {
+      try { storage.setItem(`${KEY}-backup`, JSON.stringify(state)); return true; } catch (error) { return false; }
+    }
+
+    function importSnapshot(input) {
+      const checked = checkSnapshot(input);
+      if (!checked.ok) return checked;
+      if (!backupCurrent()) return { ok: false, error: 'לא הצלחנו לשמור גיבוי של המצב הנוכחי, ולכן לא ייבאנו. בדקו שיש מקום פנוי בדפדפן' };
+      const next = clone(checked.state);
+      // סיסמאות לא מגיעות מקובץ: נשארות מהמצב הנוכחי
+      next.credentials = clone(state.credentials || {});
+      next.pendingSignIn = null;
+      if (!next.requests || typeof next.requests !== 'object') next.requests = {};
+      if (!Array.isArray(next.chats)) next.chats = [];
+      if (!Array.isArray(next.stockMoves)) next.stockMoves = [];
+      if (!next.processedTx || typeof next.processedTx !== 'object') next.processedTx = {};
+      commit(next, { type: 'import' });
+      return { ok: true, summary: checked.summary };
+    }
+
+    function backupInfo() {
+      try {
+        const raw = storage.getItem(`${KEY}-backup`);
+        if (!raw) return null;
+        const checked = checkSnapshot(raw);
+        return checked.ok ? { ok: true, summary: checked.summary } : { ok: false, error: checked.error };
+      } catch (error) { return null; }
+    }
+
+    function restoreBackup() {
+      let raw = null;
+      try { raw = storage.getItem(`${KEY}-backup`); } catch (error) { raw = null; }
+      if (!raw) return { ok: false, error: 'אין גיבוי שמור בדפדפן הזה' };
+      const checked = checkSnapshot(raw);
+      if (!checked.ok) return { ok: false, error: `הגיבוי לא תקין: ${checked.error}` };
+      const current = JSON.stringify(state);
+      const next = clone(checked.state);
+      next.credentials = clone(next.credentials || state.credentials || {});
+      if (!Array.isArray(next.stockMoves)) next.stockMoves = [];
+      commit(next, { type: 'import' });
+      // אחרי השחזור, הגיבוי הוא המצב שהיה לפני השחזור. כך אפשר לבטל גם את השחזור
+      try { storage.setItem(`${KEY}-backup`, current); } catch (error) { /* */ }
+      return { ok: true, summary: checked.summary };
     }
 
     /* תיק תמונות: display = auto (צילום כשיש, אחרת איור) או art (תמיד איור). source = מזהה מתוך media.sources */
@@ -1073,6 +1224,12 @@
       setTaskStatus,
       updateCustomer,
       setStock,
+      moveStock,
+      exportSnapshot,
+      checkSnapshot,
+      importSnapshot,
+      backupInfo,
+      restoreBackup,
       setMediaChoice,
       exportCustomerData,
       reset,
@@ -1088,6 +1245,7 @@
     TICKET_STATUS,
     TICKET_TYPES,
     TASK_STATUS,
+    STOCK_REASONS,
     PRIORITY,
     FLOWS,
     PAYMENT_STATUS,

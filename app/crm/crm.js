@@ -1,5 +1,6 @@
 /* Shon Electronics · מערכת הניהול של הצוות (Back Office).
-   מסכים: לוח בקרה, הזמנות, לקוחות, לידים, פניות שירות, משימות, מוצרים ומלאי, יומן אוטומציות, הגדרות.
+   מסכים: לוח בקרה, הזמנות, מסמכים וקבלות, לקוחות, לידים, פניות שירות, משימות, מוצרים ומלאי (עם תנועות מלאי), יומן אוטומציות,
+   נוספים (חיבור לשרת, תיק תמונות, ייצוא וייבוא נתונים), הגדרות.
    כל הנתונים עוברים דרך StoreDb (משותף לחנות) ו-LeadsStore (משותף לטופס יצירת הקשר בחנות).
    DOM נבנה רק עם createElement/textContent (CSP בלי inline). */
 (function () {
@@ -42,9 +43,9 @@
 
   /* ---------- מילונים ---------- */
   const ACCESS = {
-    manager: ['dashboard', 'orders', 'customers', 'leads', 'tickets', 'tasks', 'products', 'media', 'automations', 'n8n', 'settings'],
-    sales: ['dashboard', 'orders', 'customers', 'leads', 'tickets', 'tasks', 'products', 'media', 'n8n'],
-    ops: ['dashboard', 'orders', 'tickets', 'tasks', 'products', 'n8n'],
+    manager: ['dashboard', 'orders', 'documents', 'customers', 'leads', 'tickets', 'tasks', 'products', 'automations', 'more', 'media', 'n8n', 'data', 'settings'],
+    sales: ['dashboard', 'orders', 'documents', 'customers', 'leads', 'tickets', 'tasks', 'products', 'more', 'media', 'n8n'],
+    ops: ['dashboard', 'orders', 'tickets', 'tasks', 'products', 'more', 'n8n'],
   };
   const DEFAULT_ROUTE = { manager: 'dashboard', sales: 'dashboard', ops: 'orders' };
   // מי רשאי לבצע כל מעבר סטטוס
@@ -71,17 +72,24 @@
   const NAV = [
     { id: 'dashboard', label: 'לוח בקרה', icon: 'dashboard' },
     { id: 'orders', label: 'הזמנות', icon: 'orders' },
+    { id: 'documents', label: 'מסמכים וקבלות', icon: 'doc' },
     { id: 'customers', label: 'לקוחות', icon: 'users' },
     { id: 'leads', label: 'לידים', icon: 'leads' },
     { id: 'tickets', label: 'פניות שירות', icon: 'inbox' },
     { id: 'tasks', label: 'משימות', icon: 'tasks' },
     { id: 'products', label: 'מוצרים ומלאי', icon: 'box' },
-    { id: 'media', label: 'תיק תמונות', icon: 'image' },
     { id: 'automations', label: 'יומן אוטומציות', icon: 'bolt' },
-    { id: 'n8n', label: 'חיבור לשרת', icon: 'link' },
+    { id: 'more', label: 'נוספים', icon: 'more' },
     { id: 'settings', label: 'הגדרות', icon: 'settings' },
   ];
-  const TITLES = Object.fromEntries(NAV.map((n) => [n.id, n.label]));
+  // המסכים שתחת "נוספים": לא בתפריט הראשי, אבל עם כתובת משלהם
+  const SUB = [
+    { id: 'n8n', label: 'חיבור לשרת', icon: 'link', text: 'כתובת השרת וקוד הצוות, לוח בקרה חי, רשימות מ-Airtable ופעולות על הזמנות ומסמכים.' },
+    { id: 'media', label: 'תיק תמונות', icon: 'image', text: 'לכל מוצר: מה מוצג בחנות, אילו צילומים חסרים ומאיפה להביא אותם.' },
+    { id: 'data', label: 'ייצוא וייבוא נתונים', icon: 'download', text: 'הורדת כל הנתונים כקובץ JSON, תיקון ידני והעלאה חזרה. לפני כל ייבוא נשמר גיבוי.' },
+  ];
+  const SUB_IDS = new Set(SUB.map((x) => x.id));
+  const TITLES = Object.fromEntries(NAV.concat(SUB).map((n) => [n.id, n.label]));
 
   function actionLabel(from, to) {
     if (from === 'return_requested' && to === 'delivered') return 'דחיית בקשת ההחזרה';
@@ -107,7 +115,9 @@
     tickets: { filter: 'open' },
     chatDrafts: {}, // טיוטת תשובה לכל צ'אט חי, כדי שהודעה חדשה מהלקוח (ציור מחדש) לא תמחק את מה שכבר הקלדתם
     tasks: { tab: 'open', role: null },
-    products: { category: '', low: false },
+    products: { category: '', low: false, movesSku: '', move: { sku: '', reason: '', qty: '', note: '' } },
+    documents: { type: '', q: '', server: null, msg: null },
+    data: { pending: null, msg: null },
     media: { category: '', filter: '' },
     automations: { flow: '', status: '' },
     // מסך "חיבור ל-n8n": תוצאות אחרונות וטיוטות טפסים, כדי שציור מחדש לא ימחק אותן
@@ -314,6 +324,9 @@
       main.append(h('div', { class: 'page' }, pageHead(title), empty('אין גישה לתפקיד הזה', `המסך "${title}" פתוח לתפקידים אחרים. אפשר לעבור תפקיד ביציאה וכניסה מחדש.`, link(`#/${DEFAULT_ROUTE[r]}`, 'למסך הראשי שלי'))));
     } else {
       VIEWS[view](state.path[1]);
+      // מסך שתחת "נוספים": קישור חזרה בראש העמוד
+      const pg = SUB_IDS.has(view) ? main.querySelector('.page') : null;
+      if (pg) pg.prepend(h('nav', { class: 'crumbs', 'aria-label': 'מיקום' }, link('#/more', UI.icon('chevron', 'crumb-ico'), 'נוספים')));
     }
     const h1 = main.querySelector('h1');
     document.title = `${h1 ? h1.textContent.trim() : title} · מערכת ניהול · Shon Electronics`;
@@ -416,7 +429,8 @@
     const current = state.path[0];
     NAV.filter((n) => can(n.id)).forEach((n) => {
       const badge = c[n.id] ? h('span', { class: 'badge' }, h('span', { class: 'sr-only' }, ', '), UI.num(c[n.id]), h('span', { class: 'sr-only' }, ` ${BADGE_WORD[n.id]}`)) : null;
-      list.append(h('li', {}, h('a', { href: `#/${n.id}`, class: 'nav-link', 'aria-current': current === n.id ? 'page' : null }, UI.icon(n.icon), h('span', { class: 'nav-label' }, n.label), badge)));
+      const here = current === n.id ? 'page' : (n.id === 'more' && SUB_IDS.has(current) ? 'true' : null);
+      list.append(h('li', {}, h('a', { href: `#/${n.id}`, class: 'nav-link', 'aria-current': here }, UI.icon(n.icon), h('span', { class: 'nav-label' }, n.label), badge)));
     });
     const who = UI.clear(document.getElementById('who-role'));
     who.append(roleName(role()));
@@ -1172,40 +1186,130 @@
   };
 
   /* ---------- מוצרים ומלאי ---------- */
+  /* תנועת מלאי: שדה בטופס, באותו מבנה כמו UI.field (תווית, שדה, עזרה, שגיאה), כדי ש-UI.showErrors יעבוד */
+  function fieldWrap(id, label, control, help) {
+    const describe = [];
+    const wrap = h('div', { class: 'field' }, h('label', { for: id }, label), control);
+    if (help) { wrap.append(h('p', { class: 'help', id: `${id}-help` }, help)); describe.push(`${id}-help`); }
+    wrap.append(h('p', { class: 'err', id: `${id}-err` }));
+    describe.push(`${id}-err`);
+    control.setAttribute('aria-describedby', describe.join(' '));
+    return wrap;
+  }
+  function moveWho(m) {
+    if (m.reason === 'order' || m.reason === 'order_cancel') return m.ref ? orderLink(m.ref) : BY_LABEL[m.by] || '—';
+    return BY_LABEL[m.by] || roleName(m.by);
+  }
+
   VIEWS.products = function () {
     if (state.query.has('low')) state.products.low = true;
     const focusSku = state.query.get('sku');
     if (state.query.toString()) history.replaceState(null, '', '#/products');
     state.query = new URLSearchParams();
+    const P = state.products;
+    const M = P.move;
     const all = db.products();
+    const bySku = Object.fromEntries(all.map((p) => [p.sku, p]));
+    const reasons = db.stockReasons();
+    const pname = (p) => `${p.brand} ${p.model}`;
+    if (focusSku && bySku[focusSku]) M.sku = focusSku;
     const cats = [{ value: '', label: 'כל הקטגוריות' }].concat(db.categories().map((c) => ({ value: c.id, label: c.name })));
-    const list = all.filter((p) => (!state.products.category || p.category === state.products.category) && (!state.products.low || (!p.preorder && p.stock <= 3)));
+    const list = all.filter((p) => (!P.category || p.category === P.category) && (!P.low || (!p.preorder && p.stock <= 3)));
     const stockChip = (p) => (p.stock === 0 && p.preorder ? UI.chip('warn', 'הזמנה מוקדמת') : p.stock === 0 ? UI.chip('bad', 'אזל') : p.stock <= 3 ? UI.chip('warn', 'מלאי נמוך') : UI.chip('ok', 'במלאי'));
-    const rows = list.map((p) => {
-      const iid = `stock-${p.sku}`;
-      const input = h('input', { id: iid, type: 'number', min: 0, max: 9999, step: 1, value: p.stock, inputmode: 'numeric', class: 'stock-input', dir: 'ltr' });
-      const save = () => {
-        const res = db.setStock(p.sku, input.value);
-        if (res.ok) { state.focusAfter = `#${CSS.escape(iid)}`; render('data'); UI.toast(`מלאי ${p.brand} ${p.model}: ${UI.num(Number(input.value))}`); } else UI.toast(res.error, { kind: 'bad' });
-      };
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
-      return h('tr', { class: focusSku === p.sku ? 'is-target' : null },
-        td(UI.productMedia(p, { size: 'thumb' }), 'thumb-cell'),
-        td(h('span', {}, ltr(`${p.brand} ${p.model}`), h('span', { class: 'sub' }, ltr(p.sku, 'mono')))),
-        td(catName(p.category)),
-        td(UI.money(p.price), 'end num'),
-        td(h('div', { class: 'stock-edit' }, h('label', { for: iid, class: 'sr-only' }, `מלאי של ${p.brand} ${p.model}`), input,
-          h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: save } }, 'שמירה', h('span', { class: 'sr-only' }, ` מלאי ${p.model}`)))),
-        td(stockChip(p)));
+
+    /* 1. טופס תנועת מלאי */
+    const skuSel = h('select', { id: 'mv-sku', name: 'sku', required: true },
+      h('option', { value: '' }, 'בחירת מוצר…'),
+      all.map((p) => h('option', { value: p.sku, selected: p.sku === M.sku }, `${pname(p)} · במלאי ${p.stock}`)));
+    const group = (label, sign) => h('optgroup', { label }, Object.keys(reasons).filter((k) => reasons[k].manual && reasons[k].sign === sign)
+      .map((k) => h('option', { value: k, selected: k === M.reason }, reasons[k].label)));
+    const reasonSel = h('select', { id: 'mv-reason', name: 'reason', required: true },
+      h('option', { value: '' }, 'בחירת סוג תנועה…'), group('נכנס למלאי', 1), group('יוצא מהמלאי', -1), group('ספירה', 0));
+    const qtyInput = h('input', { id: 'mv-qty', name: 'qty', type: 'number', min: 0, max: 9999, step: 1, inputmode: 'numeric', dir: 'ltr', value: M.qty, required: true });
+    const qtyField = fieldWrap('mv-qty', 'כמות', qtyInput);
+    const noteInput = h('input', { id: 'mv-note', name: 'note', type: 'text', maxlength: 200, autocomplete: 'off', value: M.note });
+    const preview = h('p', { class: 'move-preview', role: 'status', 'aria-live': 'polite' });
+    const sync = () => {
+      M.sku = skuSel.value; M.reason = reasonSel.value; M.qty = qtyInput.value; M.note = noteInput.value;
+      const r = reasons[M.reason];
+      qtyField.querySelector('label').textContent = r && r.sign === 0 ? 'המלאי שנספר בפועל' : 'כמות';
+      const p = bySku[M.sku];
+      const n = Number(M.qty);
+      if (!p) { preview.textContent = ''; return; }
+      if (!r || M.qty === '' || !Number.isInteger(n)) { preview.textContent = `במלאי עכשיו: ${UI.num(p.stock)}`; return; }
+      const after = r.sign === 0 ? n : p.stock + r.sign * n;
+      preview.textContent = after < 0 ? `במלאי עכשיו: ${UI.num(p.stock)}. אי אפשר להוציא יותר ממה שיש` : `במלאי עכשיו: ${UI.num(p.stock)}. אחרי השמירה: ${UI.num(after)}`;
+    };
+    [skuSel, reasonSel, qtyInput, noteInput].forEach((c) => { c.addEventListener('input', sync); c.addEventListener('change', sync); });
+    const moveForm = h('form', { class: 'stack', novalidate: true, id: 'move-form' },
+      h('div', { class: 'form-grid move-grid' },
+        fieldWrap('mv-sku', 'מוצר', skuSel),
+        fieldWrap('mv-reason', 'סוג תנועה', reasonSel),
+        qtyField,
+        fieldWrap('mv-note', 'הערה', noteInput, 'לאן או למה: שם הסניף, מספר תעודה, הספק או מה קרה')),
+      preview,
+      h('div', { class: 'btn-row' }, h('button', { type: 'submit', class: 'btn btn-primary', id: 'mv-save' }, 'שמירת התנועה')));
+    moveForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      sync();
+      const errs = {};
+      if (!M.sku) errs.sku = 'נא לבחור מוצר';
+      if (!M.reason) errs.reason = 'נא לבחור סוג תנועה';
+      if (M.qty === '') errs.qty = 'נא לכתוב כמות';
+      const map = { sku: 'mv-sku', reason: 'mv-reason', qty: 'mv-qty', note: 'mv-note' };
+      if (UI.showErrors(moveForm, errs, map)) return;
+      const res = db.moveStock(M.sku, { reason: M.reason, qty: Number(M.qty), note: M.note, by: role() });
+      if (!res.ok) { UI.showErrors(moveForm, res.errors || { qty: res.error || 'השמירה נכשלה' }, map); return; }
+      const p = bySku[M.sku];
+      if (res.unchanged) UI.toast(`המלאי של ${pname(p)} כבר עומד על ${UI.num(res.stock)}. לא נרשמה תנועה`);
+      else UI.toast(`${reasons[M.reason].label}: ${pname(p)}, ${UI.num(res.move.before)} ← ${UI.num(res.move.after)}`);
+      M.qty = ''; M.note = '';
+      state.focusAfter = '#mv-reason';
+      render('data');
     });
+    sync();
+
+    /* 2. טבלת המוצרים */
+    const rows = list.map((p) => h('tr', { class: focusSku === p.sku ? 'is-target' : null },
+      td(UI.productMedia(p, { size: 'thumb' }), 'thumb-cell'),
+      td(h('span', {}, ltr(pname(p)), h('span', { class: 'sub' }, ltr(p.sku, 'mono')))),
+      td(catName(p.category)),
+      td(UI.money(p.price), 'end num'),
+      td(UI.num(p.stock), 'end num'),
+      td(stockChip(p)),
+      td(h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => { M.sku = p.sku; state.focusAfter = '#mv-reason'; render('data'); } } },
+        'תנועת מלאי', h('span', { class: 'sr-only' }, ` ל-${p.model}`)))));
+
+    /* 3. תנועות אחרונות */
+    const moves = db.stockMoves(P.movesSku || undefined).slice(0, 40);
+    const movesSel = selectBox('mv-filter', 'מוצר', [{ value: '', label: 'כל המוצרים' }].concat(all.map((p) => ({ value: p.sku, label: pname(p) }))), P.movesSku, (v) => { P.movesSku = v; state.focusAfter = '#mv-filter'; render('data'); });
+    const moveRows = moves.map((m) => {
+      const p = bySku[m.sku];
+      const d = Number(m.delta) || 0;
+      return h('tr', {},
+        td(UI.dateTime(m.at)),
+        td(p ? ltr(pname(p)) : ltr(m.sku, 'mono')),
+        td((reasons[m.reason] || {}).label || m.reason),
+        td(h('span', { class: `delta ${d > 0 ? 'delta-in' : d < 0 ? 'delta-out' : ''}`, dir: 'ltr' }, d > 0 ? `+${d}` : d < 0 ? `−${Math.abs(d)}` : '0'), 'end num'),
+        td(h('span', { dir: 'ltr', class: 'num' }, `${m.before} → ${m.after}`)),
+        td(m.note || '—'),
+        td(moveWho(m)));
+    });
+
     main.append(h('div', { class: 'page' },
-      pageHead('מוצרים ומלאי', 'המלאי יורד אוטומטית בכל הזמנה, וחוזר בביטול. עדכון ידני: כותבים כמות ושומרים.'),
+      pageHead('מוצרים ומלאי', 'כל שינוי במלאי נרשם עם סיבה: קבלה מספק, העברה בין סניפים, תיקון, פגום, החזרה לספק או ספירה. הזמנות מהאתר וביטולים נרשמים לבד.'),
+      panel('תנועת מלאי', moveForm),
       h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' },
-        selectBox('products-cat', 'קטגוריה', cats, state.products.category, (v) => { state.products.category = v; state.focusAfter = '#products-cat'; render('data'); }),
-        h('label', { class: 'check inline-check' }, (() => { const cb = h('input', { type: 'checkbox', id: 'products-low', checked: state.products.low }); cb.addEventListener('change', () => { state.products.low = cb.checked; state.focusAfter = '#products-low'; render('data'); }); return cb; })(), 'רק מלאי נמוך ואזל'))),
+        selectBox('products-cat', 'קטגוריה', cats, P.category, (v) => { P.category = v; state.focusAfter = '#products-cat'; render('data'); }),
+        h('label', { class: 'check inline-check' }, (() => { const cb = h('input', { type: 'checkbox', id: 'products-low', checked: P.low }); cb.addEventListener('change', () => { P.low = cb.checked; state.focusAfter = '#products-low'; render('data'); }); return cb; })(), 'רק מלאי נמוך ואזל'))),
       liveCount(`${UI.num(list.length)} מוצרים`),
-      list.length ? table('מוצרים ומלאי', [{ label: 'תמונה', sr: true }, 'דגם', 'קטגוריה', { label: 'מחיר', end: true }, 'מלאי', 'מצב'], rows, { cls: 'products-table' }) : empty('אין מוצרים בסינון הזה', '')));
-    if (focusSku) setTimeout(() => { const el = document.getElementById(`stock-${focusSku}`); if (el) el.scrollIntoView({ block: 'center' }); }, 0);
+      list.length ? table('מוצרים ומלאי', [{ label: 'תמונה', sr: true }, 'דגם', 'קטגוריה', { label: 'מחיר', end: true }, { label: 'מלאי', end: true }, 'מצב', { label: 'פעולה', sr: true }], rows, { cls: 'products-table' }) : empty('אין מוצרים בסינון הזה', ''),
+      panel('תנועות מלאי אחרונות', h('div', { class: 'stack' },
+        h('div', { class: 'toolbar-row' }, movesSel),
+        moves.length
+          ? table('תנועות מלאי אחרונות', ['מתי', 'מוצר', 'סוג', { label: 'שינוי', end: true }, 'לפני ← אחרי', 'הערה', 'מי או הזמנה'], moveRows)
+          : h('p', { class: 'hint' }, 'עוד אין תנועות. כל תנועה שתשמרו, וכל הזמנה מהאתר, יופיעו כאן.')), { count: moves.length })));
+    if (focusSku) setTimeout(() => { const el = document.getElementById('mv-reason'); if (el) el.focus(); }, 0);
   };
 
   /* ---------- תיק תמונות ---------- */
@@ -1367,6 +1471,7 @@
   const AT_TASK = { Open: 'פתוחה', InProgress: 'בטיפול', Done: 'בוצעה' };
   const AT_TYPE = { Sales: 'מכירות', Service: 'שירות', Ops: 'תפעול' };
   const AT_DOC = { TaxInvoice: 'חשבונית מס', TaxInvoiceReceipt: 'חשבונית מס/קבלה', Receipt: 'קבלה' };
+  const AT_INV = { Draft: 'טיוטה', Queued: 'בתור להפקה', Processing: 'בהפקה', Issued: 'הופק', Rejected: 'נדחה', Error: 'שגיאה' };
   const AT_TABLES = { Orders: 'הזמנות', Invoices: 'מסמכים', Leads: 'לידים', Tasks: 'משימות', Customers: 'לקוחות', Products: 'מוצרים', ErrorLog: 'יומן תקלות' };
   // מעבר סטטוס ב-Airtable ← הפעולה המקבילה בחזית, כדי להחיל את אותן הרשאות תפקיד (ACTION_ROLES)
   const AT_ACTION = { Paid: 'paid', Shipped: 'shipped', Delivered: 'delivered', Cancelled: 'cancelled', Refunded: 'refunded' };
@@ -1395,11 +1500,13 @@
     if (typeof v === 'object') return '…';
     if (field === 'Email') return ltr(UI.maskEmail(String(v)));
     if (field === 'Phone') return ltr(UI.maskPhone(String(v)));
+    if (field === 'PdfUrl') return /^https:\/\//u.test(String(v)) ? h('a', { href: String(v), target: '_blank', rel: 'noopener noreferrer' }, 'פתיחת ה-PDF') : '—';
     if (/Id$|^id$/u.test(field)) return ltr(String(v), 'mono');
     if (field === 'Status' && AT_ORDER[v]) return AT_ORDER[v];
     if (field === 'Status' && AT_TASK[v]) return AT_TASK[v];
     if (field === 'Type' && AT_TYPE[v]) return AT_TYPE[v];
     if (field === 'DocType' && AT_DOC[v]) return AT_DOC[v];
+    if (field === 'Status' && AT_INV[v]) return AT_INV[v];
     const s = String(v);
     return s.length > 90 ? `${s.slice(0, 89)}…` : s;
   }
@@ -1612,6 +1719,221 @@
           n8nMsg('list'), listBody, S.list && S.list.table === 'Tasks' ? n8nMsg('ltask') : null), { cls: 'panel-wide' }),
         panel('עדכון מצב הזמנה', statusForm),
         draftForm ? panel('טיוטת מסמך ידנית', draftForm) : null)));
+  };
+
+  /* ---------- מסמכים וקבלות ---------- */
+  /* כל מסמכי המס שהופקו להזמנות (חשבונית מס, חשבונית מס-קבלה, חשבונית זיכוי). כל מסמך נפתח להדפסה.
+     כשיש חיבור וקוד צוות: גם המסמכים שהשרת הפיק (Airtable), עם הקישור ל-PDF ב-Drive */
+  function docHref(d) { return `../invoice/#/${encodeURIComponent(d.orderId)}/${encodeURIComponent(d.number)}`; }
+  function docMsg() {
+    const m = state.documents.msg;
+    return h('p', { id: 'docs-msg', class: `api-result${m ? ` api-${m.kind}` : ''}`, role: 'status', 'aria-live': 'polite', tabindex: '-1' }, m ? m.text : '');
+  }
+
+  VIEWS.documents = function () {
+    const D = state.documents;
+    const docs = db.documents();
+    const custs = customersById();
+    const ym = todayIso().slice(0, 7);
+    const monthOf = (iso) => isoDay(new Date(iso)).slice(0, 7);
+    const month = docs.filter((d) => monthOf(d.issuedAt) === ym);
+    const credits = docs.filter((d) => Number(d.amount) < 0);
+    const sum = (list) => list.reduce((n, d) => n + (Number(d.amount) || 0), 0);
+    const kpi = (label, value, context, kind) => h('li', { class: `kpi${kind ? ` kpi-${kind}` : ''}` }, h('p', { class: 'kpi-label' }, label), h('p', { class: 'kpi-value num' }, value), context ? h('p', { class: 'kpi-context' }, context) : null);
+    const types = Array.from(new Set(['חשבונית מס-קבלה', 'חשבונית מס', 'חשבונית זיכוי'].concat(docs.map((d) => d.type))));
+
+    const tableHost = h('div', {});
+    const count = liveCount('');
+    const draw = () => {
+      const qq = D.q.trim().toLowerCase();
+      const shown = docs.filter((d) => (!D.type || d.type === D.type) && (!qq || [d.number, d.orderId, d.customerId, (custs[d.customerId] || {}).name].some((v) => String(v || '').toLowerCase().includes(qq))));
+      count.textContent = `${UI.num(shown.length)} מסמכים`;
+      UI.clear(tableHost);
+      tableHost.append(shown.length
+        ? table('מסמכי מס', ['מספר', 'סוג', 'תאריך', 'הזמנה', 'לקוח', { label: 'סכום', end: true }, { label: 'פתיחה', sr: true }], shown.map((d) => {
+          const c = custs[d.customerId];
+          return h('tr', {},
+            td(ltr(d.number, 'mono')),
+            td(Number(d.amount) < 0 ? UI.chip('warn', d.type) : d.type),
+            td(UI.date(d.issuedAt)),
+            td(orderLink(d.orderId)),
+            td(c ? link(`#/customers/${encodeURIComponent(c.id)}`, c.name) : ltr(d.customerId || '—', 'mono')),
+            td(UI.money(d.amount), 'end num'),
+            td(h('a', { class: 'btn btn-ghost btn-sm', href: docHref(d), target: '_blank', rel: 'noopener' }, 'פתיחה', h('span', { class: 'sr-only' }, ` של מסמך ${d.number} (נפתח בלשונית חדשה)`))));
+        }))
+        : empty('אין מסמכים בסינון הזה', docs.length ? 'נסו סוג אחר או חיפוש אחר.' : 'מסמך מס נוצר אוטומטית כשהתשלום על הזמנה מאושר.'));
+    };
+    draw();
+
+    /* מסמכים מהשרת */
+    const st = api ? api.status() : null;
+    const ready = !!(st && st.configured && st.hasStaffKey);
+    let serverBody;
+    if (!ready) {
+      serverBody = h('div', { class: 'stack' },
+        h('p', {}, 'כאן מופיעים המסמכים שהשרת הפיק אחרי תשלום באתר: מספר רץ, סוג, סכום, מצב ההפקה וקישור ל-PDF בתיקייה ב-Google Drive.'),
+        h('p', { class: 'hint' }, st && st.configured ? 'כדי לטעון אותם צריך קוד צוות בלשונית הזאת.' : 'כדי לטעון אותם צריך חיבור לשרת וקוד צוות.'),
+        link('#/n8n', 'למסך חיבור לשרת'));
+    } else {
+      const loadBtn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'docs-load' }, UI.icon('download'), D.server ? 'רענון מהשרת' : 'טעינת המסמכים מהשרת');
+      loadBtn.addEventListener('click', async () => {
+        busyBtn(loadBtn, true);
+        const res = await api.staffCall('list', { table: 'Invoices', limit: 100 });
+        if (res.ok) { D.server = res; D.msg = { kind: 'ok', text: `נטענו ${UI.num(res.count)} מתוך ${UI.num(res.total)} מסמכים מהשרת.` }; } else { D.server = null; D.msg = { kind: 'bad', text: failText(res) }; }
+        state.focusAfter = '#docs-load';
+        render('data');
+      });
+      let srvTable = null;
+      if (D.server && Array.isArray(D.server.rows)) {
+        const fields = ['InvoiceNumber', 'DocType', 'IssueDate', 'CustomerId', 'OrderId', 'Total', 'Status', 'PaymentStatus', 'PdfUrl'];
+        const labels = { InvoiceNumber: 'מספר', DocType: 'סוג', IssueDate: 'תאריך', CustomerId: 'לקוח', OrderId: 'הזמנה', Total: 'סכום', Status: 'מצב', PaymentStatus: 'תשלום', PdfUrl: 'PDF' };
+        srvTable = D.server.rows.length
+          ? table('מסמכים מהשרת', fields.map((f) => labels[f]), D.server.rows.map((row) => h('tr', {}, fields.map((f) => {
+            if (f === 'Total') return td(row.Total === undefined ? '—' : UI.money(Number(row.Total)), 'num');
+            if (f === 'PaymentStatus') return td(row.PaymentStatus === 'Paid' ? 'שולם' : row.PaymentStatus === 'Unpaid' ? 'לא שולם' : cellValue(f, row[f]));
+            return td(cellValue(f, row[f]));
+          }))))
+          : empty('אין עדיין מסמכים בשרת', 'מסמך נוצר בשרת אחרי שתשלום על הזמנה מהאתר מאושר.');
+      }
+      serverBody = h('div', { class: 'stack' }, h('div', { class: 'btn-row' }, loadBtn), docMsg(), srvTable);
+    }
+
+    main.append(h('div', { class: 'page' },
+      pageHead('מסמכים וקבלות', 'כל מסמכי המס שהופקו: חשבוניות מס, חשבוניות מס-קבלה וחשבוניות זיכוי. כל מסמך נפתח להדפסה או לשמירה כ-PDF.'),
+      h('ul', { class: 'kpis kpis-4', 'aria-label': 'מדדי מסמכים' },
+        kpi('מסמכים החודש', UI.num(month.length), month.length ? `${UI.money(sum(month))} בסך הכול` : 'עוד לא הופקו החודש'),
+        kpi('כל המסמכים', UI.num(docs.length), docs.length ? `האחרון: ${UI.date(docs[0].issuedAt)}` : ''),
+        kpi('חשבוניות זיכוי', UI.num(credits.length), credits.length ? UI.money(sum(credits)) : 'אין זיכויים', credits.length ? 'warn' : null),
+        kpi('סכום כל המסמכים', UI.money(sum(docs)), 'כולל מע"מ, אחרי זיכויים')),
+      h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-row' },
+        searchBox('docs-q', 'חיפוש לפי מספר מסמך, הזמנה או לקוח', D.q, (v) => { D.q = v; draw(); }),
+        selectBox('docs-type', 'סוג מסמך', [{ value: '', label: 'כל הסוגים' }].concat(types.map((t) => ({ value: t, label: t }))), D.type, (v) => { D.type = v; draw(); }))),
+      count,
+      tableHost,
+      panel('מסמכים שהשרת הפיק (PDF)', serverBody, { cls: 'panel-wide' })));
+  };
+
+  /* ---------- נוספים ---------- */
+  VIEWS.more = function () {
+    const items = SUB.filter((x) => can(x.id));
+    main.append(h('div', { class: 'page' },
+      pageHead('נוספים', 'כלים לניהול המערכת עצמה: החיבור לשרת, תמונות המוצרים, וגיבוי ותיקון של הנתונים.'),
+      h('ul', { class: 'more-grid', role: 'list' }, items.map((x) => h('li', {},
+        h('a', { class: 'more-card', href: `#/${x.id}` }, UI.icon(x.icon, 'more-ico'), h('span', { class: 'more-title' }, x.label), h('span', { class: 'more-text' }, x.text)))))));
+  };
+
+  /* ---------- ייצוא וייבוא נתונים ---------- */
+  /* קובץ JSON אחד עם כל הנתונים שבדפדפן (בלי סיסמאות). אפשר לתקן אותו ביד ולהעלות חזרה.
+     לפני ייבוא: בדיקה מלאה, סיכום, אישור, וגיבוי של המצב הנוכחי (נתוני החנות והלידים) */
+  const LEADS_BACKUP_KEY = `${LEADS_KEY}-backup`;
+  function downloadFile(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = h('a', { href: url, download: name, hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  function dataMsg() {
+    const m = state.data.msg;
+    return h('p', { id: 'data-msg', class: `api-result${m ? ` api-${m.kind}` : ''}`, role: 'status', 'aria-live': 'polite', tabindex: '-1' }, m ? m.text : '');
+  }
+  function summaryList(s, leadsCount) {
+    const row = (label, n) => h('li', {}, h('span', {}, label), h('strong', { class: 'num' }, UI.num(n)));
+    return h('ul', { class: 'api-counts', role: 'list' },
+      row('מוצרים', s.products), row('לקוחות', s.customers), row('הזמנות', s.orders), row('מסמכי מס', s.documents),
+      row('משימות', s.tasks), row('תנועות מלאי', s.stockMoves), leadsCount === null ? null : row('לידים', leadsCount));
+  }
+
+  VIEWS.data = function () {
+    const S = state.data;
+    const exportBtn = h('button', { type: 'button', class: 'btn btn-primary', id: 'data-export' }, UI.icon('download'), 'הורדת קובץ JSON');
+    exportBtn.addEventListener('click', async () => {
+      const l = await leadsStore.list();
+      const payload = { kind: 'ai-erp-backup', version: 1, exportedAt: new Date().toISOString(), store: db.exportSnapshot(), leads: l.leads || [] };
+      downloadFile(`shon-electronics-data-${todayIso()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      UI.toast('קובץ הנתונים ירד');
+    });
+
+    const fileInput = h('input', { type: 'file', id: 'data-file', accept: '.json,application/json' });
+    fileInput.addEventListener('change', async () => {
+      const f = fileInput.files && fileInput.files[0];
+      S.pending = null;
+      if (!f) return;
+      const done = (kind, textValue) => { S.msg = { kind, text: textValue }; state.focusAfter = '#data-msg'; render('data'); };
+      if (f.size > 5000000) { done('bad', 'הקובץ גדול מדי (עד 5MB).'); return; }
+      let obj;
+      try { obj = JSON.parse(await f.text()); } catch (error) { done('bad', 'זה לא קובץ JSON תקין. בדקו שלא נמחקו פסיקים או סוגריים.'); return; }
+      const storePart = obj && obj.kind === 'ai-erp-backup' ? obj.store : obj;
+      const checked = db.checkSnapshot(storePart);
+      if (!checked.ok) { done('bad', `הקובץ לא נקלט: ${checked.error}`); return; }
+      const leadsPart = obj && obj.kind === 'ai-erp-backup' && Array.isArray(obj.leads) ? obj.leads : null;
+      S.pending = { name: f.name, store: storePart, leads: leadsPart, summary: checked.summary };
+      done('ok', `הקובץ "${f.name}" נבדק ותקין. בדקו את הסיכום ולחצו "ייבוא".`);
+    });
+
+    let pendingBody = null;
+    if (S.pending) {
+      const importBtn = h('button', { type: 'button', class: 'btn btn-danger-ghost', id: 'data-import' }, 'ייבוא והחלפת הנתונים');
+      importBtn.addEventListener('click', async () => {
+        const ok = await confirmDialog('ייבוא נתונים', 'הייבוא מחליף את כל נתוני החנות והמערכת בדפדפן הזה בנתונים מהקובץ. לפני ההחלפה נשמר גיבוי של המצב הנוכחי, ואפשר לחזור אליו במסך הזה.', 'ייבוא', true);
+        if (!ok) return;
+        const P = S.pending;
+        if (P.leads) { try { const cur = localStorage.getItem(LEADS_KEY); if (cur !== null) localStorage.setItem(LEADS_BACKUP_KEY, cur); } catch (error) { /* בלי גיבוי לידים */ } }
+        const res = db.importSnapshot(P.store);
+        if (!res.ok) { S.msg = { kind: 'bad', text: `הייבוא נכשל: ${res.error}` }; state.focusAfter = '#data-msg'; render('data'); return; }
+        let leadsNote = '';
+        if (P.leads) {
+          const lr = await leadsStore.replaceAll(P.leads);
+          leadsNote = lr.ok ? ` ו-${UI.num(lr.count)} לידים` : `. הלידים לא יובאו: ${lr.message || 'שגיאה'}`;
+          await loadLeads();
+        }
+        S.pending = null;
+        S.msg = { kind: 'ok', text: `הנתונים יובאו: ${UI.num(res.summary.orders)} הזמנות, ${UI.num(res.summary.products)} מוצרים${leadsNote}. הגיבוי של המצב הקודם נשמר.` };
+        state.focusAfter = '#data-msg';
+        render('data');
+        UI.toast('הנתונים יובאו');
+      });
+      const cancelBtn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'data-cancel', on: { click: () => { S.pending = null; S.msg = null; state.focusAfter = '#data-file'; render('data'); } } }, 'ביטול');
+      pendingBody = h('div', { class: 'stack' }, h('h3', {}, 'מה יש בקובץ'), summaryList(S.pending.summary, S.pending.leads ? S.pending.leads.length : null), h('div', { class: 'btn-row' }, importBtn, cancelBtn));
+    }
+
+    const info = db.backupInfo();
+    let restoreBody;
+    if (info && info.ok) {
+      const restoreBtn = h('button', { type: 'button', class: 'btn btn-ghost', id: 'data-restore' }, UI.icon('reset'), 'חזרה לגיבוי');
+      restoreBtn.addEventListener('click', async () => {
+        const ok = await confirmDialog('חזרה לגיבוי', 'הנתונים בדפדפן יחזרו למצב שבגיבוי. המצב הנוכחי יישמר כגיבוי במקומו, כך שאפשר לבטל גם את זה.', 'חזרה לגיבוי', true);
+        if (!ok) return;
+        const res = db.restoreBackup();
+        if (res.ok) {
+          try {
+            const lb = localStorage.getItem(LEADS_BACKUP_KEY);
+            if (lb !== null) { const cur = localStorage.getItem(LEADS_KEY); localStorage.setItem(LEADS_KEY, lb); if (cur !== null) localStorage.setItem(LEADS_BACKUP_KEY, cur); }
+          } catch (error) { /* */ }
+          await loadLeads();
+        }
+        S.msg = res.ok ? { kind: 'ok', text: 'הנתונים חזרו למצב שבגיבוי.' } : { kind: 'bad', text: res.error };
+        state.focusAfter = '#data-msg';
+        render('data');
+      });
+      restoreBody = h('div', { class: 'stack' }, h('p', {}, 'יש גיבוי שמור בדפדפן הזה:'), summaryList(info.summary, null), restoreBtn);
+    } else {
+      restoreBody = h('p', { class: 'hint' }, info && !info.ok ? `יש גיבוי, אבל הוא לא תקין (${info.error}).` : 'אין עדיין גיבוי. גיבוי נשמר אוטומטית לפני כל ייבוא.');
+    }
+
+    main.append(h('div', { class: 'page' },
+      pageHead('ייצוא וייבוא נתונים', 'להורדת כל הנתונים, לתיקון ידני כשמשהו השתבש, ולהחזרה. הנתונים כאן שמורים בדפדפן הזה בלבד ולא נשלחים לשרת.'),
+      dataMsg(),
+      h('div', { class: 'settings-grid' },
+        panel('ייצוא', h('div', { class: 'stack' },
+          h('p', {}, 'קובץ JSON אחד: מוצרים ומלאי, תנועות מלאי, לקוחות, הזמנות ומסמכי מס, תשלומים, פניות, משימות, יומן אוטומציות ולידים. בלי סיסמאות.'),
+          exportBtn)),
+        panel('ייבוא ותיקון', h('div', { class: 'stack' },
+          h('p', {}, 'לתיקון: מורידים את הקובץ, פותחים בעורך טקסט, מתקנים (למשל מלאי, טלפון של לקוח או מצב הזמנה), שומרים ומעלים כאן. המערכת בודקת את הקובץ לפני שהיא מחליפה משהו.'),
+          h('div', { class: 'field' }, h('label', { for: 'data-file' }, 'קובץ JSON לייבוא'), fileInput),
+          pendingBody)),
+        panel('גיבוי', restoreBody))));
   };
 
   /* ---------- הגדרות ---------- */

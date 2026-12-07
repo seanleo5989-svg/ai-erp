@@ -2158,14 +2158,9 @@
       }
       return `web:${id}`;
     }
-    /* בטלגרם כותבים /human. באתר יש כפתור, ולכן מחליפים את ההנחיה בתשובות של השרת */
+    /* תשובת השרת כפי שהיא מוצגת באתר: בלי שורת המקור של טלגרם, ו-/human הופך לכפתור "נציג אנושי" (AierpApi.webChatText) */
     function webText(s) {
-      return String(s)
-        .replace(/או לכתוב \/human לנציג/gu, 'או ללחוץ על "נציג אנושי" בראש החלון')
-        .replace(/לנציג אנושי כותבים \/human( בכל שלב)?/gu, 'לנציג אנושי לוחצים על "נציג אנושי" בראש החלון')
-        .replace(/,? ?or type \/human for an agent/giu, ', or press "נציג אנושי" at the top of the chat')
-        .replace(/For a human agent, type \/human( at any time)?/giu, 'For a human agent, press "נציג אנושי" at the top of the chat')
-        .replace(/\/human/gu, '"נציג אנושי"');
+      return window.AierpApi ? window.AierpApi.webChatText(s) : String(s);
     }
 
     function contactLink() {
@@ -2273,8 +2268,8 @@
           return r;
         }
         const reply = webText(r.reply);
+        // מזהה המקור (r.source) נשמר בשרת וביומן הצוות. ללקוח באתר לא מציגים מזהים פנימיים
         const meta = [];
-        if (Array.isArray(r.source) && r.source.length) meta.push(el('p', { class: 'chat-src' }, 'מקור: ', el('bdi', {}, r.source.join(', '))));
         if (OFFER.test(reply)) meta.push(offerButtons());
         addMsg('bot', reply, meta.length ? meta : null);
       } else if (r.status === 'invalid' || r.status === 'rate_limited') {

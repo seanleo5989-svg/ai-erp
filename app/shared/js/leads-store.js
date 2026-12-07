@@ -176,6 +176,40 @@
       return { ok: true, lead: cloneLead(updated) };
     }
 
+    /* ייבוא מקובץ גיבוי (מסך "ייצוא וייבוא" במערכת הצוות): מחליף את כל הלידים, אחרי בדיקה של כל ליד.
+       ליד לא תקין או מזהה כפול = שום דבר לא משתנה */
+    async function replaceAll(input) {
+      const invalid = (message) => ({ ok: false, error: 'invalid', message });
+      if (!Array.isArray(input) || input.length > 5000) return invalid('רשימת הלידים בקובץ לא תקינה');
+      const seen = new Set();
+      const out = [];
+      for (const raw of input) {
+        if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || seen.has(raw.id)) {
+          return invalid('בקובץ יש ליד בלי מזהה, או מזהה שחוזר פעמיים');
+        }
+        const normalized = core.normalizeLead(raw);
+        const validation = core.validateLead(normalized);
+        if (!validation.ok) return invalid(`ליד לא תקין בקובץ: ${normalized.Email || raw.id}`);
+        seen.add(raw.id);
+        // רק השדות של ליד. שדות אחרים מהקובץ לא נשמרים
+        out.push({
+          Name: normalized.Name,
+          Email: normalized.Email,
+          Company: normalized.Company,
+          Phone: normalized.Phone,
+          Status: normalized.Status,
+          Source: normalized.Source,
+          Interest: normalized.Interest,
+          id: raw.id.slice(0, 80),
+          Created: typeof raw.Created === 'string' ? raw.Created : now().toISOString(),
+          Demo: true,
+        });
+      }
+      if (!persist(out)) return storageError();
+      requests.clear();
+      return { ok: true, count: out.length };
+    }
+
     async function reset() {
       try {
         if (typeof storage.removeItem === 'function') storage.removeItem(key);
@@ -187,7 +221,7 @@
       }
     }
 
-    return { list, create, update, reset };
+    return { list, create, update, replaceAll, reset };
   }
 
   return { createLeadsStore };

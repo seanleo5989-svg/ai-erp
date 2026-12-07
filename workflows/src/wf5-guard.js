@@ -237,7 +237,10 @@ function decide(j, index) {
   delete st.order;
 
   const query = button && button.ask ? button.ask : text;
-  return { ...base, route: 'ask', kind: 'question', query, searchQuery: searchText(query, lang), prompt: '<customer>\n' + query + '\n</customer>' };
+  const searchQuery = searchText(query, lang);
+  const productCategories = categoriesOf(query);
+  const productQuery = productCategories.length ? productCategories.join(', ') + ' · ' + searchQuery : searchQuery;
+  return { ...base, route: 'ask', kind: 'question', query, searchQuery, productCategories, productQuery, prompt: '<customer>\n' + query + '\n</customer>' };
 }
 
 // המדיניות ב-Qdrant כתובה בעברית, ושאלה באנגלית מקבלת ציון נמוך מדי (0.23 בהרצה של 06.12).
@@ -259,6 +262,24 @@ function searchText(query, lang) {
   if (lang !== 'en') return query;
   const he = EN_TOPICS.filter(([re]) => re.test(query)).map(([, words]) => words);
   return he.length ? he.join(', ') + ' · ' + query : query;
+}
+
+// שאלה על סוג מוצר ("עזרה בקניית טלוויזיה", "Do you sell headphones?") מקבלת ציון דמיון נמוך מול המוצר עצמו:
+// בהרצה 924 (07.12) LG OLED evo C5 קיבל 0.29, מתחת לסף 0.45, והלקוח קיבל "אין לי מידע".
+// לכן מזהים כאן את הקטגוריה בקטלוג, מוסיפים את שמה לחיפוש המוצרים (productQuery),
+// ו"בחירת קטעים" מקבלת מוצר מאותה קטגוריה מסף נמוך יותר (minScoreProduct). שמות הקטגוריות = השדה Category ב-Products
+const PRODUCT_CATS = [
+  [/טלוויזי|טלויזי|\btv\b|televisions?|מסך|מסכים|מוניטור|monitor/iu, 'מסכים וטלוויזיות'],
+  [/מחשב(ים)? נייד|לפטופ|laptop|notebook|macbook|מקבוק/iu, 'מחשבים ניידים'],
+  [/סמארטפון|סמרטפון|פלאפון|אייפון|iphone|smartphone|גלקסי [sz]|galaxy [sz]|(?<!(מספר|מס['׳])\s+)(?<![א-ת])ה?טלפו(ן(?!\s+של)|נים)(?![א-ת])/iu, 'סמארטפונים'],
+  [/אוזני|רמקול|מקרן קול|סאונד ?בר|headphones?|earbuds?|airpods|speakers?|soundbar/iu, 'אודיו'],
+  [/גיימינג|קונסול|פלייסטיישן|playstation|ps5|נינטנדו|nintendo|xbox|אקסבוקס|gaming|consoles?/iu, 'גיימינג'],
+  [/מצלמ|רחפן|cameras?|drones?/iu, 'צילום ורחפנים'],
+  [/שעון|watch/iu, 'שעונים חכמים'],
+  [/מקלדת|עכבר|keyboards?|mouse/iu, 'אביזרים ומקלדות'],
+];
+function categoriesOf(query) {
+  return PRODUCT_CATS.filter(([re]) => re.test(query)).map(([, cat]) => cat);
 }
 
 return $input.all().map((item, index) => {

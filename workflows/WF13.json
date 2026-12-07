@@ -1,0 +1,4068 @@
+{
+  "name": "AI-ERP · WF13 API לאפליקציה (חנות, צוות וצ'אט)",
+  "description": "ה-API של האפליקציה: Webhook ציבורי לחנות (ליד, הזמנה, תשלום בהדמיה, מעקב, צ'אט) ו-Webhook לצוות עם קוד בכותרת (לוח בקרה, רשימות, טיוטות, סטטוס הזמנה, משימות).",
+  "nodes": [
+    {
+      "id": "8311c7a1-0ca3-415c-8959-93d682f2143c",
+      "name": "בקשה מהאתר",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1040
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-erp-public",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "http://127.0.0.1:8795,http://localhost:8795,https://seanleo5989-svg.github.io"
+        }
+      },
+      "webhookId": "82a6a89e-a2ef-4604-a6f9-2c72d9c86c01"
+    },
+    {
+      "id": "c21d0b8b-acc5-42f5-94e8-120e2b41305e",
+      "name": "בדיקת הבקשה",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        1040
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · בדיקת בקשה שהגיעה מהאתר הציבורי (חנות, טופס, צ'אט).\n// הקוד הזה רץ בצומת Code \"בדיקת הבקשה\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: אין לאתר שרת, ולכן אין סוד שאפשר לשמור בדפדפן. ההגנה כאן היא בדיקת מבנה קפדנית,\n// מגבלות אורך, רשימת מקורות מותרים, ומגבלת קצב לכל כתובת IP (נשמרת ב-staticData של ה-workflow).\n// בצמתים מוכנים זה היה דורש עשרות צמתי IF. הבדיקות המקומיות: tests/wf13-public.test.js.\n//\n// פלט: פריט אחד. route = שם הפעולה כשהכול תקין, או 'error' עם response ו-httpStatus.\n// נוסחאות החיפוש ב-Airtable נבנות כאן מערכים שכבר עברו בדיקת תבנית, ועוד עוברות escape.\n\nconst ORIGINS = ['http://127.0.0.1:8795', 'http://localhost:8795', 'https://seanleo5989-svg.github.io'];\nconst LIMITS = { windowMs: 60 * 1000, perIp: 20, chatPerIp: 6, maxBody: 8000, maxIps: 500 };\nconst SHIPPING = ['courier', 'locker', 'express'];\nconst PAY_METHODS = ['card', 'bit', 'wallet'];\n\nconst item = $input.first().json || {};\nconst headers = item.headers || {};\nconst body = item.body;\n\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).replace(/\\s+/gu, ' ').trim();\nconst isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);\n// מייל: בלי רווחים, בלי מירכאות ולוכסן הפוך (כדי שלא יוכל לשבור נוסחה), עם נקודה בדומיין\nconst EMAIL = /^[^\\s@\"'\\\\<>(),;:]+@[^\\s@\"'\\\\<>(),;:]+\\.[^\\s@\"'\\\\<>(),;:]{2,}$/u;\nconst q = (v) => '\"' + String(v).replace(/\\\\/gu, '\\\\\\\\').replace(/\"/gu, '\\\\\"') + '\"';\n\nfunction fail(httpStatus, status, message) {\n  return [{ json: { route: 'error', httpStatus, response: { ok: false, status, message } } }];\n}\n\n// 1. מקור הבקשה. דפדפן תמיד שולח Origin בבקשת POST עם JSON. בלי Origin (למשל curl) מותר, כי זה לא סוד בכל מקרה\nconst origin = text(headers.origin);\nif (origin && !ORIGINS.includes(origin)) return fail(403, 'forbidden', 'הבקשה הגיעה ממקור לא מורשה');\n\n// 2. מגבלת קצב לכל IP. ב-n8n staticData נשמר רק בהרצות אמיתיות (לא בהרצת בדיקה מהעורך)\nconst ip = text(String(headers['x-forwarded-for'] || headers['x-real-ip'] || 'unknown').split(',')[0]) || 'unknown';\nconst store = $getWorkflowStaticData('global');\nconst now = Date.now();\nstore.rl = isObj(store.rl) ? store.rl : {};\nfor (const key of Object.keys(store.rl)) {\n  if (now - (store.rl[key].start || 0) > LIMITS.windowMs) delete store.rl[key];\n}\nconst keys = Object.keys(store.rl);\nif (keys.length >= LIMITS.maxIps && !store.rl[ip]) delete store.rl[keys[0]];\nconst slot = store.rl[ip] || { start: now, count: 0, chat: 0 };\nstore.rl[ip] = slot;\nslot.count += 1;\nconst isChat = isObj(body) && body.action === 'chat';\nif (isChat) slot.chat += 1;\nif (slot.count > LIMITS.perIp || (isChat && slot.chat > LIMITS.chatPerIp)) {\n  return fail(429, 'rate_limited', 'יותר מדי בקשות בזמן קצר. אפשר לנסות שוב בעוד דקה');\n}\n\n// 3. מעטפה: { action, payload }\nif (!isObj(body)) return fail(400, 'invalid', 'הבקשה לא במבנה הנכון');\nlet size = 0;\ntry { size = JSON.stringify(body).length; } catch (error) { size = Infinity; }\nif (size > LIMITS.maxBody) return fail(400, 'too_large', 'הבקשה ארוכה מדי');\nconst action = text(body.action);\nconst p = isObj(body.payload) ? body.payload : null;\nif (!p) return fail(400, 'invalid', 'חסר payload בבקשה');\n\nconst errors = [];\nconst need = (cond, msg) => { if (!cond) errors.push(msg); };\nconst str = (v, max) => { const s = text(v); return s.length > max ? null : s; };\n\nlet payload = null;\nlet formula = {};\n\nif (action === 'lead.create') {\n  const name = str(p.name, 80);\n  const email = text(p.email).toLowerCase();\n  const phone = str(p.phone, 30);\n  const company = str(p.company, 80);\n  const interest = str(p.interest, 300);\n  need(name && name.length >= 2, 'שם מלא (2–80 תווים)');\n  need(email.length <= 120 && EMAIL.test(email), 'מייל תקין');\n  need(phone !== null, 'טלפון עד 30 תווים');\n  need(company !== null, 'שם חברה עד 80 תווים');\n  need(interest && interest.length >= 2, 'במה אפשר לעזור (2–300 תווים)');\n  // WF3 מקבל את אותם שמות שדות כמו הטופס שלו, ומבצע את כל הנרמול והבדיקה לכפילות\n  payload = { Name: name, Email: email, Phone: phone || '', Company: company || '', Interest: interest, Source: 'App' };\n} else if (action === 'order.create') {\n  const c = isObj(p.customer) ? p.customer : {};\n  const storeOrderId = text(p.storeOrderId);\n  const email = text(c.email).toLowerCase();\n  const name = str(c.name, 80);\n  const phone = text(c.phone);\n  const company = str(c.company, 80);\n  const city = str(c.city, 60);\n  const method = text(isObj(p.shipping) ? p.shipping.method : '');\n  need(/^SE-\\d{4,7}$/u.test(storeOrderId), 'מספר הזמנה בחנות בצורה SE-00000');\n  need(name && name.length >= 2, 'שם הלקוח');\n  need(email.length <= 120 && EMAIL.test(email), 'מייל הלקוח');\n  need(/^[+\\d][\\d\\s-]{6,18}$/u.test(phone), 'טלפון הלקוח');\n  need(company !== null, 'שם חברה עד 80 תווים');\n  need(city && city.length >= 2, 'עיר');\n  need(SHIPPING.includes(method), 'שיטת משלוח (courier / locker / express)');\n  const lines = Array.isArray(p.lines) ? p.lines : [];\n  need(lines.length >= 1 && lines.length <= 20, 'בין שורה אחת ל-20 שורות בהזמנה');\n  const merged = new Map();\n  for (const l of lines.slice(0, 20)) {\n    const sku = text(isObj(l) ? l.sku : '').toUpperCase();\n    const qty = Number(isObj(l) ? l.qty : NaN);\n    if (!/^SE-[A-Z]{2}-\\d{4}$/u.test(sku) || !Number.isInteger(qty) || qty < 1 || qty > 10) { errors.push('שורה לא תקינה: מק\"ט וכמות 1–10'); break; }\n    merged.set(sku, (merged.get(sku) || 0) + qty);\n  }\n  for (const [sku, qty] of merged) if (qty > 10) errors.push('עד 10 יחידות מכל דגם (' + sku + ')');\n  payload = {\n    storeOrderId,\n    customer: { name, email, phone, company: company || '', city },\n    lines: [...merged].map(([sku, qty]) => ({ sku, qty })),\n    shipping: { method },\n  };\n} else if (action === 'payment.confirmed') {\n  const orderId = text(p.orderId);\n  const email = text(p.email).toLowerCase();\n  const txId = text(p.txId);\n  const amount = Number(p.amount);\n  const method = text(p.method);\n  const installments = p.installments === undefined || p.installments === null || p.installments === '' ? 1 : Number(p.installments);\n  need(/^ORD-\\d{4,6}$/u.test(orderId), 'מספר הזמנה בצורה ORD-0000');\n  need(email.length <= 120 && EMAIL.test(email), 'מייל הלקוח של ההזמנה');\n  need(/^[A-Za-z0-9_-]{6,64}$/u.test(txId), 'מזהה עסקה (txId)');\n  need(Number.isFinite(amount) && amount > 0 && amount <= 1000000, 'סכום חיובי');\n  need(text(p.currency || 'ILS') === 'ILS', 'מטבע ILS בלבד');\n  need(text(p.provider || 'sim') === 'sim', 'ספק סליקה: רק sim (סימולציה)');\n  need(PAY_METHODS.includes(method), 'אמצעי תשלום card / bit / wallet');\n  need(Number.isInteger(installments) && installments >= 1 && installments <= 36, 'מספר תשלומים 1–36');\n  const providerRef = str(p.providerRef, 64);\n  need(providerRef !== null, 'providerRef עד 64 תווים');\n  payload = { orderId, email, txId, amount, currency: 'ILS', method, installments, providerRef: providerRef || '', provider: 'sim' };\n  formula = { order: '{OrderId}=' + q(orderId), invoices: '{OrderId}=' + q(orderId) };\n} else if (action === 'order.track') {\n  const email = text(p.email).toLowerCase();\n  const orderId = text(p.orderId);\n  const storeOrderId = text(p.storeOrderId);\n  need(email.length <= 120 && EMAIL.test(email), 'מייל');\n  need(/^ORD-\\d{4,6}$/u.test(orderId) || /^SE-\\d{4,7}$/u.test(storeOrderId), 'מספר הזמנה (ORD-0000 או SE-00000)');\n  payload = { email, orderId: /^ORD-\\d{4,6}$/u.test(orderId) ? orderId : '', storeOrderId: /^SE-\\d{4,7}$/u.test(storeOrderId) ? storeOrderId : '' };\n  formula = {\n    order: payload.orderId ? '{OrderId}=' + q(payload.orderId) : '{StoreOrderId}=' + q(payload.storeOrderId),\n    customer: 'LOWER({Email})=' + q(email),\n  };\n} else if (action === 'chat') {\n  const sessionId = text(p.sessionId);\n  const message = typeof p.message === 'string' ? p.message.trim() : '';\n  need(/^[A-Za-z0-9_-]{8,64}$/u.test(sessionId), 'מזהה שיחה');\n  need(message.length >= 1 && message.length <= 500, 'הודעה באורך 1–500 תווים');\n  payload = { channel: 'web', sessionId, text: message };\n} else {\n  return fail(400, 'unknown_action', 'פעולה לא מוכרת');\n}\n\nif (errors.length) return fail(400, 'invalid', 'חלק מהפרטים חסרים או לא תקינים: ' + errors.join('; '));\n\nreturn [{ json: { route: action, ip, payload, formula } }];\n"
+      }
+    },
+    {
+      "id": "47933bb3-c24a-40c3-a514-1533f04c5ede",
+      "name": "לפי פעולה (אתר)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        448,
+        1040
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "שגיאה",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "error"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "ליד",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "lead.create"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "הזמנה",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "order.create"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "תשלום",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "payment.confirmed"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "מעקב",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "order.track"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "צאט",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "chat"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ee1792a9-f959-4863-96ca-fc670fd1a4c1",
+      "name": "תשובה לאתר",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3648,
+        1040
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.response) }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus || 200 }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-Content-Type-Options",
+                "value": "nosniff"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "4a6bc92a-9109-4dff-9051-14a70e7c6b94",
+      "name": "שמירת הליד ב-WF3",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        704,
+        304
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF3_WORKFLOW_ID",
+          "cachedResultName": "AI-ERP · WF3 קליטת לידים"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.payload.Name }}",
+            "Email": "={{ $json.payload.Email }}",
+            "Phone": "={{ $json.payload.Phone }}",
+            "Company": "={{ $json.payload.Company }}",
+            "Interest": "={{ $json.payload.Interest }}",
+            "Source": "={{ $json.payload.Source }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "Interest",
+              "displayName": "Interest",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5cd0e423-9569-4709-88d0-efcacec7bcbd",
+      "name": "תשובת ליד",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        304
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · lead.create: תשובה לאתר לפי מה ש-WF3 החזיר.\n// הקוד הזה רץ בצומת Code \"תשובת ליד\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: WF3 מחזיר שתי צורות (נשמר / נדחה), ולפעמים שגיאה. התשובה לאתר אחידה וקצרה, בלי פרטים פנימיים.\n// הבדיקות: tests/wf13-public.test.js.\n\nconst r = $input.first().json || {};\nlet out;\nif (r.ok === true && r.isDuplicate) {\n  out = { httpStatus: 200, response: { ok: true, status: 'duplicate', message: 'הפרטים כבר אצלנו. עדכנו את הפנייה, ונחזור אליך בהקדם' } };\n} else if (r.ok === true) {\n  out = { httpStatus: 200, response: { ok: true, status: 'new', message: 'קיבלנו, תודה. נחזור אליך בהקדם' } };\n} else if (r.ok === false) {\n  out = { httpStatus: 200, response: { ok: false, status: 'invalid', message: 'חלק מהפרטים לא תקינים. בדקו את המייל והטלפון ונסו שוב' } };\n} else {\n  out = { httpStatus: 503, response: { ok: false, status: 'unavailable', message: 'לא הצלחנו לשמור את הפנייה כרגע. נסו שוב בעוד רגע' } };\n}\nreturn [{ json: out }];\n"
+      }
+    },
+    {
+      "id": "448bb3a1-741e-4b7f-95c1-871fc96840b0",
+      "name": "מוצרים",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Products"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "ProductId",
+            "Name",
+            "Price",
+            "InStock"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "f2a2e5a8-bc5d-4234-8e3a-df089b0308a2",
+      "name": "לקוחות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        928,
+        528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Customers"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "CustomerId",
+            "Email",
+            "Name",
+            "Company"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "5af69cee-ef4c-4e32-8305-5f8c5aaca0bd",
+      "name": "הזמנות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1152,
+        528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "OrderId",
+            "StoreOrderId",
+            "CustomerId",
+            "Total",
+            "Status"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "3decc714-afaa-4e8c-a9ba-4f579df7a31b",
+      "name": "חישוב ההזמנה",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1376,
+        528
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · order.create: חישוב ההזמנה מחדש בצד n8n.\n// הקוד הזה רץ בצומת Code \"חישוב ההזמנה\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: המחירים והמשלוח מחושבים מחדש מטבלת Products ומכללי החנות. לא סומכים על מחיר שהגיע מהדפדפן.\n// באותו מקום: איתור לקוח לפי מייל, מספר ORD/CUST הבא, ובדיקה שאותה הזמנה מהחנות לא נשמרת פעמיים.\n// הבדיקות המקומיות: tests/wf13-order.test.js (כולל השוואה לכללי המשלוח ב-store-data.js).\n//\n// פלט: פריט אחד. route = 'create' (ליצור), 'existing' (כבר קיימת) או 'error'.\n\n// אותם כללים כמו shippingMethods ו-freeShippingFrom ב-app/shared/js/store-data.js\nconst SHIPPING = {\n  courier: { name: 'שליח עד הבית', price: 39, freeAbove: true },\n  locker: { name: 'נקודת איסוף או לוקר', price: 25, freeAbove: false },\n  express: { name: 'אקספרס, יום העסקים הבא', price: 69, freeAbove: false },\n};\nconst FREE_FROM = 499;\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;\nconst money = (n) => (Number.isInteger(n)\n  ? n.toLocaleString('en-US')\n  : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + ' ₪';\nconst nextId = (list, field, prefix) => {\n  let max = 0;\n  const re = new RegExp('^' + prefix + '(\\\\d+)$', 'u');\n  for (const r of list) { const m = re.exec(text(r[field])); if (m) max = Math.max(max, Number(m[1])); }\n  return prefix + String(max + 1).padStart(4, '0');\n};\nconst todayIL = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());\n// תוצאה עסקית (לא שגיאת מבנה): HTTP 200 עם ok:false, status:'rejected' וסיבה, כמו בחוזה (docs/api-contract.md §1)\nconst fail = (reason, message) => [{ json: { route: 'error', httpStatus: 200, response: { ok: false, status: 'rejected', reason, message } } }];\n\nconst req = $('בדיקת הבקשה').first().json.payload;\nconst products = new Map(rows('מוצרים').map((p) => [text(p.ProductId).toUpperCase(), p]));\nconst customers = rows('לקוחות');\nconst orders = rows('הזמנות');\nconst email = text(req.customer.email).toLowerCase();\nconst customer = customers.find((c) => text(c.Email).toLowerCase() === email) || null;\n\n// 1. אותה הזמנה מהחנות כבר נשמרה? מחזירים אותה (אידמפוטנטי). מספר זהה של לקוח אחר = התנגשות, לא דריסה\nconst same = orders.find((o) => text(o.StoreOrderId) === req.storeOrderId);\nif (same) {\n  if (customer && text(same.CustomerId) === text(customer.CustomerId)) {\n    return [{ json: { route: 'existing', httpStatus: 200, response: { ok: true, status: 'existing', orderId: same.OrderId, total: round2(same.Total) } } }];\n  }\n  return fail('conflict', 'מספר ההזמנה הזה כבר שמור אצלנו להזמנה אחרת. רעננו את העמוד ונסו שוב');\n}\n\n// 2. מחירים מ-Products בלבד\nconst lines = [];\nfor (const l of req.lines) {\n  const p = products.get(l.sku);\n  if (!p) return fail('unknown_product', 'אחד המוצרים בסל לא נמצא בקטלוג (' + l.sku + ')');\n  const price = round2(p.Price);\n  if (!(price > 0)) return fail('unknown_product', 'למוצר ' + l.sku + ' אין מחיר בקטלוג');\n  lines.push({ sku: l.sku, qty: l.qty, price, name: text(p.Name) });\n}\nconst subtotal = round2(lines.reduce((s, l) => s + l.price * l.qty, 0));\nconst ship = SHIPPING[req.shipping.method] || SHIPPING.courier;\nconst shipping = ship.freeAbove && subtotal >= FREE_FROM ? 0 : ship.price;\nconst total = round2(subtotal + shipping);\n\n// 3. לקוח: קיים לפי מייל, או חדש עם CUST הבא\nconst customerId = customer ? text(customer.CustomerId) : nextId(customers, 'CustomerId', 'CUST-');\nconst newCustomer = customer ? null : {\n  CustomerId: customerId,\n  Name: req.customer.name,\n  Email: email,\n  Phone: req.customer.phone,\n  Company: req.customer.company || '',\n  Type: req.customer.company ? 'B2B' : 'B2C',\n  City: req.customer.city,\n  Notes: 'נוצר מהחנות דרך WF13 (' + req.storeOrderId + ')',\n};\n\n// 4. שורת הזמנה ב-Orders, באותה צורה כמו scripts/catalog_sync.py\nconst orderId = nextId(orders, 'OrderId', 'ORD-');\nconst textLines = lines.map((l) => l.sku + ' × ' + l.qty + ' · ' + money(l.price));\nif (shipping) textLines.push('משלוח (' + ship.name + ') · ' + money(shipping));\nconst order = {\n  OrderId: orderId,\n  StoreOrderId: req.storeOrderId,\n  CustomerId: customerId,\n  ProductId: lines[0].sku,\n  Quantity: lines[0].qty,\n  UnitPrice: lines[0].price,\n  Total: total,\n  Lines: textLines.join('\\n'),\n  Status: 'New',\n  OrderDate: todayIL,\n};\n\nreturn [{\n  json: {\n    route: 'create',\n    httpStatus: 200,\n    needCustomer: !!newCustomer,\n    newCustomer,\n    order,\n    // בלי CustomerId בתשובה: התשובה לא מגלה אם המייל כבר היה לקוח\n    response: { ok: true, status: 'created', orderId, total, subtotal, shipping },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "fc313763-13a4-4c95-a563-f0ca1ccbd200",
+      "name": "ליצור הזמנה?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        528
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.route }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "create"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "4fe0ff88-6b4f-4cd9-b33e-87cca27d1481",
+      "name": "לקוח חדש?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1824,
+        528
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.needCustomer }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "9be770db-e45c-4d2c-b63a-91277b2ce5cd",
+      "name": "יצירת לקוח",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2048,
+        368
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Customers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CustomerId": "={{ $('חישוב ההזמנה').first().json.newCustomer.CustomerId }}",
+            "Name": "={{ $('חישוב ההזמנה').first().json.newCustomer.Name }}",
+            "Email": "={{ $('חישוב ההזמנה').first().json.newCustomer.Email }}",
+            "Phone": "={{ $('חישוב ההזמנה').first().json.newCustomer.Phone }}",
+            "Company": "={{ $('חישוב ההזמנה').first().json.newCustomer.Company }}",
+            "Type": "={{ $('חישוב ההזמנה').first().json.newCustomer.Type }}",
+            "City": "={{ $('חישוב ההזמנה').first().json.newCustomer.City }}",
+            "Notes": "={{ $('חישוב ההזמנה').first().json.newCustomer.Notes }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CustomerId",
+              "displayName": "CustomerId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Type",
+              "displayName": "Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "City",
+              "displayName": "City",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "71989361-684b-4afe-b787-f2630a3b0ee8",
+      "name": "יצירת הזמנה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2272,
+        528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "OrderId": "={{ $('חישוב ההזמנה').first().json.order.OrderId }}",
+            "StoreOrderId": "={{ $('חישוב ההזמנה').first().json.order.StoreOrderId }}",
+            "CustomerId": "={{ $('חישוב ההזמנה').first().json.order.CustomerId }}",
+            "ProductId": "={{ $('חישוב ההזמנה').first().json.order.ProductId }}",
+            "Quantity": "={{ $('חישוב ההזמנה').first().json.order.Quantity }}",
+            "UnitPrice": "={{ $('חישוב ההזמנה').first().json.order.UnitPrice }}",
+            "Total": "={{ $('חישוב ההזמנה').first().json.order.Total }}",
+            "Lines": "={{ $('חישוב ההזמנה').first().json.order.Lines }}",
+            "Status": "={{ $('חישוב ההזמנה').first().json.order.Status }}",
+            "OrderDate": "={{ $('חישוב ההזמנה').first().json.order.OrderDate }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "OrderId",
+              "displayName": "OrderId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "StoreOrderId",
+              "displayName": "StoreOrderId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CustomerId",
+              "displayName": "CustomerId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ProductId",
+              "displayName": "ProductId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Quantity",
+              "displayName": "Quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "UnitPrice",
+              "displayName": "UnitPrice",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lines",
+              "displayName": "Lines",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "OrderDate",
+              "displayName": "OrderDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "2eec5617-9bdc-4530-b0be-6d36bc29f68f",
+      "name": "ההזמנה לתשלום",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        848
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "filterByFormula": "={{ $('בדיקת הבקשה').first().json.formula.order }}",
+        "returnAll": true,
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "910ca7d2-c9e0-4566-8925-56e61785bdaa",
+      "name": "לקוח ההזמנה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        928,
+        848
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Customers"
+        },
+        "filterByFormula": "={{ '{CustomerId}=\"' + String(($json.fields || {}).CustomerId || '-').replace(/[^A-Z0-9-]/g, '') + '\"' }}",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "CustomerId",
+            "Email",
+            "Company"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "dbacb429-b770-4971-997f-c4483a908219",
+      "name": "מסמכים להזמנה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1152,
+        848
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "filterByFormula": "={{ $('בדיקת הבקשה').first().json.formula.invoices }}",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "InvoiceId",
+            "OrderId",
+            "Status",
+            "DocType"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "94ae810d-2285-424e-9c64-779e566074a0",
+      "name": "בדיקת התשלום",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1376,
+        848
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · payment.confirmed (הדמיה): האם מותר לסמן את ההזמנה כשולמה?\n// הקוד הזה רץ בצומת Code \"בדיקת התשלום\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: טבלת המצבים של docs/api-contract.md §2.2 (סכום באגורות, מצב ההזמנה, txId זהה או אחר,\n// סימון PAY:<txId> בשורה הראשונה של Notes) והכנת טיוטת המסמך. בצמתי IF זה היה עץ של 8 צמתים ויותר.\n// הבדיקות המקומיות: tests/wf13-payment.test.js.\n//\n// פלט: פריט אחד. route:\n//   'pay'   ממשיכים: כותבים סימון, קוראים שוב, מסמנים Paid ויוצרים טיוטה ב-Invoices\n//   'alert' נדחה ונרשם: ErrorLog + משימה בעדיפות גבוהה (amount_mismatch / double_payment / order_not_payable)\n//   'done'  תשובה בלבד (duplicate, או הזמנה שלא נמצאה)\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst cents = (n) => Math.round(Number(n) * 100);\nconst todayIL = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());\nconst LIVE = ['Draft', 'Queued', 'Processing', 'Issued'];\n\nconst req = $('בדיקת הבקשה').first().json.payload;\nconst order = rows('ההזמנה לתשלום')[0] || null;\nconst customer = rows('לקוח ההזמנה')[0] || null;\nconst invoices = rows('מסמכים להזמנה');\nconst marker = 'PAY:' + req.txId;\nconst firstLine = (notes) => text(String(notes || '').split('\\n')[0]);\n\nconst reply = (route, response, extra) => [{ json: Object.assign({ route, httpStatus: 200, response }, extra || {}) }];\n\n// הזמנה לא קיימת, או שהמייל לא של הלקוח שלה: אותה תשובה, בלי לגלות מה מהשניים\nif (!order || !customer || text(customer.Email).toLowerCase() !== req.email || text(order.CustomerId) !== text(customer.CustomerId)) {\n  return reply('done', { ok: false, status: 'rejected', reason: 'order_not_found', message: 'לא מצאנו הזמנה מתאימה לפרטים האלה' });\n}\n\nconst status = text(order.Status);\nconst mark = firstLine(order.Notes);\nconst alert = (reason, message, summary) => reply('alert', { ok: false, status: 'rejected', reason, orderId: order.OrderId, message }, {\n  errorLog: {\n    Summary: summary,\n    Workflow: 'WF13 API לאפליקציה',\n    Node: 'בדיקת התשלום',\n    Message: 'סיבה: ' + reason + '. סכום שהתקבל: ' + req.amount + ' ₪, סכום ההזמנה: ' + order.Total + ' ₪, txId: ' + req.txId + ', מצב: ' + status,\n    RecordRef: order.OrderId,\n    Severity: 'High',\n    Status: 'Open',\n  },\n  task: {\n    Title: 'לבדוק תשלום בהזמנה ' + order.OrderId + ' (' + reason + ')',\n    Status: 'Open',\n    DueDate: todayIL,\n    Priority: 'High',\n    RelatedId: order.OrderId,\n    Notes: 'נפתח אוטומטית ב-WF13. אין החזר כספי אוטומטי בגרסה 1: בודקים מול ספק הסליקה ומחליטים ידנית.',\n  },\n});\n\n// 1. מצב ההזמנה ומניעת כפילות. Paid עם אותו txId = כבר טופל, בלי כתיבה שנייה ובלי מסמך שני\nif (status === 'Paid') {\n  if (mark === marker) return reply('done', { ok: true, status: 'duplicate', orderId: order.OrderId, message: 'התשלום כבר נקלט' });\n  return alert('double_payment', 'ההזמנה כבר שולמה בעסקה אחרת. הצוות יבדוק ויחזור אליך', 'תשלום כפול להזמנה ' + order.OrderId);\n}\nif (status !== 'New') {\n  return alert('order_not_payable', 'ההזמנה לא במצב שאפשר לשלם בו', 'תשלום להזמנה שלא ממתינה לתשלום: ' + order.OrderId + ' (' + status + ')');\n}\n// New, אבל בשורה הראשונה סימון של עסקה אחרת: תשלום אחר באמצע הקליטה\nif (mark.startsWith('PAY:') && mark !== marker) {\n  return alert('double_payment', 'יש כבר תשלום אחר בקליטה להזמנה הזאת. הצוות יבדוק ויחזור אליך', 'שני תשלומים במקביל להזמנה ' + order.OrderId);\n}\n\n// 2. סכום: באגורות, בלי תשלום חלקי\nif (cents(req.amount) !== cents(order.Total)) {\n  return alert('amount_mismatch', 'הסכום ששולם לא תואם לסכום ההזמנה. הצוות יבדוק ויחזור אליך', 'סכום תשלום שגוי בהזמנה ' + order.OrderId);\n}\n\n// 3. טיוטת מסמך: לקוח פרטי = חשבונית מס/קבלה. לקוח עסקי (יש Company) = חשבונית מס ששולמה\nconst hasDoc = invoices.some((i) => LIVE.includes(text(i.Status)) && text(i.DocType) !== 'Receipt');\nconst business = !!text(customer.Company);\nconst description = text(order.Lines) || (order.ProductId + ' × ' + (order.Quantity || 1));\nconst invoice = hasDoc ? null : {\n  DocType: business ? 'TaxInvoice' : 'TaxInvoiceReceipt',\n  CustomerId: order.CustomerId,\n  OrderId: order.OrderId,\n  Description: description,\n  Total: Number(order.Total),\n  PaymentStatus: 'Paid',\n  Status: 'Draft',\n};\nconst oldNotes = String(order.Notes || '');\nreturn reply('pay', { ok: true, status: 'paid', orderId: order.OrderId, invoice: invoice ? 'draft' : 'exists' }, {\n  recordId: order.id,\n  marker,\n  // הסימון כבר שם (ניסיון חוזר אחרי כשל באמצע): לא מוסיפים אותו שוב\n  notes: mark === marker ? oldNotes : marker + (oldNotes ? '\\n' + oldNotes : ''),\n  needInvoice: !!invoice,\n  invoice,\n});\n"
+      }
+    },
+    {
+      "id": "dd275bc8-7c9d-48e4-b25a-8673df1d57dc",
+      "name": "תוצאת בדיקת התשלום",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1600,
+        848
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "ממשיכים",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "pay"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "נדחה ונרשם",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "alert"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "תשובה בלבד",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "done"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6d17e3a5-2195-452c-9760-5fc745342791",
+      "name": "כתיבת סימון התשלום",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1824,
+        848
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.recordId }}",
+            "Notes": "={{ $json.notes }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "7af0ace5-38a1-4cf5-8051-49e8f180a380",
+      "name": "קריאה חוזרת של ההזמנה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2048,
+        848
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "get",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "id": "={{ $('בדיקת התשלום').first().json.recordId }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "2367085c-7e6a-419d-8e5a-b8e8bd59ac0d",
+      "name": "אימות הסימון",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        848
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · payment.confirmed: אחרי כתיבת הסימון, קוראים את ההזמנה שוב וממשיכים רק אם הסימון שלנו.\n// הקוד הזה רץ בצומת Code \"אימות הסימון\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: השוואת השורה הראשונה של Notes לסימון PAY:<txId>. זו אותה שיטת נעילה כמו ב-WF8:\n// אם שתי הודעות תשלום הגיעו כמעט יחד, רק זו שהסימון שלה נשאר ממשיכה. השנייה מקבלת תשובת \"בקליטה\".\n// הבדיקות המקומיות: tests/wf13-payment.test.js.\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst decision = $('בדיקת התשלום').first().json;\nconst fresh = flat($input.first().json) || {};\nconst first = String(fresh.Notes || '').split('\\n')[0].trim();\nconst verified = first === decision.marker && String(fresh.Status || '').trim() === 'New';\n\nif (verified) return [{ json: { verified: true, httpStatus: 200, response: decision.response } }];\nreturn [{ json: { verified: false, httpStatus: 200, response: { ok: false, status: 'rejected', reason: 'in_progress', orderId: decision.response.orderId, message: 'התשלום להזמנה הזאת כבר בקליטה. אפשר לבדוק את מצב ההזמנה בעוד דקה' } } }];\n"
+      }
+    },
+    {
+      "id": "47be5378-b1fe-48fb-8373-1ac6a6bd77df",
+      "name": "הסימון שלנו?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2496,
+        848
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.verified }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "a94ebbb3-b687-4aa2-af1b-1ce11b1e2ecb",
+      "name": "סימון ההזמנה Paid",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2720,
+        848
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('בדיקת התשלום').first().json.recordId }}",
+            "Status": "Paid"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "228c461b-ab38-4a2b-8560-5a0027d26880",
+      "name": "צריך טיוטת מסמך?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2944,
+        848
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('בדיקת התשלום').first().json.needInvoice }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "0c0005d4-466a-4062-adad-2aa67689c3f8",
+      "name": "טיוטה ב-Invoices",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        3168,
+        1024
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DocType": "={{ $('בדיקת התשלום').first().json.invoice.DocType }}",
+            "CustomerId": "={{ $('בדיקת התשלום').first().json.invoice.CustomerId }}",
+            "OrderId": "={{ $('בדיקת התשלום').first().json.invoice.OrderId }}",
+            "Description": "={{ $('בדיקת התשלום').first().json.invoice.Description }}",
+            "Total": "={{ $('בדיקת התשלום').first().json.invoice.Total }}",
+            "PaymentStatus": "={{ $('בדיקת התשלום').first().json.invoice.PaymentStatus }}",
+            "Status": "Draft"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "DocType",
+              "displayName": "DocType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CustomerId",
+              "displayName": "CustomerId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "OrderId",
+              "displayName": "OrderId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PaymentStatus",
+              "displayName": "PaymentStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "0ceeea3b-bef6-460a-95a8-83b49ec22b5e",
+      "name": "תשובה: התשלום נקלט",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3392,
+        848
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p1",
+              "name": "httpStatus",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "p2",
+              "name": "response",
+              "value": "={{ $('בדיקת התשלום').first().json.response }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "27ebcf97-588e-4f84-8c7a-d3328c1666b8",
+      "name": "רישום ב-ErrorLog",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1824,
+        1072
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "ErrorLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Summary": "={{ $('בדיקת התשלום').first().json.errorLog.Summary }}",
+            "Workflow": "={{ $workflow.name }}",
+            "Node": "בדיקת התשלום",
+            "Message": "={{ $('בדיקת התשלום').first().json.errorLog.Message + ' (הרצה ' + $execution.id + ')' }}",
+            "RecordRef": "={{ $('בדיקת התשלום').first().json.errorLog.RecordRef }}",
+            "Severity": "High",
+            "Status": "Open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Node",
+              "displayName": "Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RecordRef",
+              "displayName": "RecordRef",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Severity",
+              "displayName": "Severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "6bed855f-87ca-425c-aafd-a41e000b3487",
+      "name": "משימה לבדיקת התשלום",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2048,
+        1072
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Tasks"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Title": "={{ $('בדיקת התשלום').first().json.task.Title }}",
+            "Status": "Open",
+            "DueDate": "={{ $('בדיקת התשלום').first().json.task.DueDate }}",
+            "Priority": "High",
+            "RelatedId": "={{ $('בדיקת התשלום').first().json.task.RelatedId }}",
+            "Notes": "={{ $('בדיקת התשלום').first().json.task.Notes }}",
+            "Type": "Ops",
+            "Channel": "Store"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Title",
+              "displayName": "Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "DueDate",
+              "displayName": "DueDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Type",
+              "displayName": "Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Channel",
+              "displayName": "Channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RelatedId",
+              "displayName": "RelatedId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "2df2102c-9b21-4b35-9062-330a2d23b3d2",
+      "name": "תשובה: התשלום נדחה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2272,
+        1072
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "httpStatus",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "r2",
+              "name": "response",
+              "value": "={{ $('בדיקת התשלום').first().json.response }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8106ab0e-151c-4411-823c-88de8906285e",
+      "name": "הזמנה למעקב",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        1424
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "filterByFormula": "={{ $('בדיקת הבקשה').first().json.formula.order }}",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "OrderId",
+            "StoreOrderId",
+            "CustomerId",
+            "Status",
+            "OrderDate",
+            "Total"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "cf7f6ef6-7ffd-4ff8-b691-c628efd6a35f",
+      "name": "לקוח למעקב",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        928,
+        1424
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Customers"
+        },
+        "filterByFormula": "={{ $('בדיקת הבקשה').first().json.formula.customer }}",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "CustomerId",
+            "Email"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "ae847b28-6757-4b1b-93a4-5f84b0f9dc18",
+      "name": "תשובת מעקב",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        1424
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · order.track: מצב הזמנה לפי מייל + מספר הזמנה.\n// הקוד הזה רץ בצומת Code \"תשובת מעקב\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: התשובה חייבת להיות זהה כשהמייל לא קיים, כשההזמנה לא קיימת וכשהם לא שייכים זה לזה,\n// כדי שאי אפשר יהיה לבדוק דרך הטופס אם מייל מסוים הוא לקוח. הבדיקות: tests/wf13-public.test.js.\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst STATUS = {\n  New: 'התקבלה, ממתינה לתשלום',\n  Paid: 'שולמה, בהכנה במחסן',\n  Shipped: 'נשלחה',\n  Delivered: 'נמסרה',\n  Cancelled: 'בוטלה',\n  Refunded: 'זוכתה',\n};\n\nconst req = $('בדיקת הבקשה').first().json.payload;\nconst customers = rows('לקוח למעקב').filter((c) => text(c.Email).toLowerCase() === req.email);\nconst ids = new Set(customers.map((c) => text(c.CustomerId)).filter(Boolean));\nconst order = rows('הזמנה למעקב').find((o) => ids.has(text(o.CustomerId))\n  && (req.orderId ? text(o.OrderId) === req.orderId : text(o.StoreOrderId) === req.storeOrderId));\n\nif (!order) {\n  return [{ json: { httpStatus: 200, response: { ok: true, status: 'not_found', message: 'לא מצאנו הזמנה שמתאימה לשני הפרטים יחד. בדקו את המייל ואת מספר ההזמנה' } } }];\n}\nconst status = text(order.Status);\nreturn [{\n  json: {\n    httpStatus: 200,\n    response: {\n      ok: true,\n      status: 'found',\n      order: {\n        orderId: order.OrderId,\n        storeOrderId: text(order.StoreOrderId),\n        status,\n        statusText: STATUS[status] || 'בטיפול',\n        orderDate: text(order.OrderDate),\n        total: Number(order.Total) || 0,\n      },\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "9902292c-7b10-42da-a99e-5ed52b4a239b",
+      "name": "מוח השירות",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        704,
+        1792
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF5b_WORKFLOW_ID",
+          "cachedResultName": "AI-ERP · WF5b מוח סוכן השירות"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "channel": "web",
+            "sessionId": "={{ $json.payload.sessionId }}",
+            "text": "={{ $json.payload.text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "disabled": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "cfe977da-e06a-46ef-943c-71b3dbbf4d2f",
+      "name": "תשובת הצ'אט",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        1792
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · chat: תשובה מהמוח של סוכן השירות (WF5b), או \"לא זמין\".\n// הקוד הזה רץ בצומת Code \"תשובת הצ'אט\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: צריך להבדיל בין תשובה אמיתית לבין שגיאה או צומת כבוי (צומת כבוי מעביר את הקלט כמו שהוא),\n// ולהחזיר לאתר רק את מה שמותר: בלי פרטים פנימיים.\n// החוזה מול המוח: קלט { channel:'web', sessionId, text } (sessionId בלי קידומת, המוח מוסיף 'web:'),\n// פלט { reply, source, handoff, kind, sessionId }. כש-handoff=true המוח עצמו פותח משימה ב-Tasks\n// (Type=Service, Channel=Store), ולכן WF13 לא פותח משימה שנייה.\n// הבדיקות: tests/wf13-public.test.js.\n\nconst r = $input.first().json || {};\nconst reply = typeof r.reply === 'string' ? r.reply.trim() : '';\nif (!reply || r.error) {\n  return [{ json: { httpStatus: 503, response: { ok: false, status: 'unavailable', message: 'הצ\\'אט לא זמין כרגע. אפשר להשאיר פרטים בטופס יצירת הקשר, ונחזור אליך' } } }];\n}\nconst source = Array.isArray(r.source) ? r.source.map((s) => String(s).slice(0, 120)).slice(0, 5) : (r.source ? [String(r.source).slice(0, 120)] : []);\nreturn [{ json: { httpStatus: 200, response: { ok: true, reply: reply.slice(0, 2000), source, handoff: r.handoff === true } } }];\n"
+      }
+    },
+    {
+      "id": "17fe32d0-60f1-43d6-8908-d87fd8ce0837",
+      "name": "תשובה: ההזמנה נשמרה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2496,
+        528
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "o1",
+              "name": "httpStatus",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "o2",
+              "name": "response",
+              "value": "={{ $('חישוב ההזמנה').first().json.response }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9f550487-72db-4142-a5e8-a8443021d0b0",
+      "name": "בקשה מהצוות",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        3120
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-erp-staff",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "http://127.0.0.1:8795,http://localhost:8795,https://seanleo5989-svg.github.io"
+        }
+      },
+      "webhookId": "0741638d-fadb-4190-bbba-1ad98bd2a05a",
+      "disabled": true
+    },
+    {
+      "id": "b6257dfe-ff5a-4bc0-aa19-434e01eb1c3e",
+      "name": "בדיקת בקשת צוות",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        3120
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · בדיקת בקשה ממערכת הצוות (CRM).\n// הקוד הזה רץ בצומת Code \"בדיקת בקשת צוות\" ב-WF13 (מצב Run Once for All Items).\n// הבקשה כבר עברה אימות כותרת (Header Auth, x-aierp-key) בצומת ה-Webhook. כאן: מבנה, רשימה מותרת\n// של פעולות וטבלאות, וערכים בתבנית קבועה בלבד. Why Code: חמש פעולות עם סכמה שונה לכל אחת.\n// הבדיקות המקומיות: tests/wf13-staff.test.js.\n//\n// פלט: פריט אחד. route = שם הפעולה, או 'error' עם response ו-httpStatus.\n\nconst ORIGINS = ['http://127.0.0.1:8795', 'http://localhost:8795', 'https://seanleo5989-svg.github.io'];\nconst TABLES = ['Orders', 'Invoices', 'Leads', 'Tasks', 'Customers', 'Products', 'ErrorLog'];\nconst DOC_TYPES = ['TaxInvoice', 'TaxInvoiceReceipt', 'Receipt'];\nconst ORDER_STATUS = ['Paid', 'Shipped', 'Delivered', 'Cancelled', 'Refunded'];\nconst TASK_STATUS = ['Open', 'InProgress', 'Done'];\nconst TASK_TYPES = ['Sales', 'Service', 'Ops']; // D-19. משימה בלי Type נחשבת Sales\n\nconst item = $input.first().json || {};\nconst headers = item.headers || {};\nconst body = item.body;\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).replace(/[ \\t]+/gu, ' ').trim();\nconst isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);\nconst q = (v) => '\"' + String(v).replace(/\\\\/gu, '\\\\\\\\').replace(/\"/gu, '\\\\\"') + '\"';\nconst fail = (httpStatus, status, message) => [{ json: { route: 'error', httpStatus, response: { ok: false, status, message } } }];\n\nconst origin = text(headers.origin);\nif (origin && !ORIGINS.includes(origin)) return fail(403, 'forbidden', 'הבקשה הגיעה ממקור לא מורשה');\nif (!isObj(body)) return fail(400, 'invalid', 'הבקשה לא במבנה הנכון');\nlet size = 0;\ntry { size = JSON.stringify(body).length; } catch (error) { size = Infinity; }\nif (size > 8000) return fail(400, 'too_large', 'הבקשה ארוכה מדי');\n\nconst action = text(body.action);\nconst p = isObj(body.payload) ? body.payload : {};\nconst errors = [];\nconst need = (cond, msg) => { if (!cond) errors.push(msg); };\nlet payload = {};\nlet formula = {};\n\nif (action === 'dashboard') {\n  payload = {};\n} else if (action === 'list') {\n  const table = text(p.table);\n  const limit = p.limit === undefined || p.limit === null || p.limit === '' ? 50 : Number(p.limit);\n  need(TABLES.includes(table), 'טבלה מהרשימה: ' + TABLES.join(', '));\n  need(Number.isInteger(limit) && limit >= 1 && limit <= 100, 'limit בין 1 ל-100');\n  const type = text(p.type);\n  need(!type || (table === 'Tasks' && TASK_TYPES.includes(type)), 'סינון type רק בטבלת Tasks: ' + TASK_TYPES.join(' / '));\n  payload = type ? { table, limit, type } : { table, limit };\n} else if (action === 'invoice.draft') {\n  const docType = text(p.docType);\n  const customerId = text(p.customerId).toUpperCase();\n  const orderId = text(p.orderId).toUpperCase();\n  const description = typeof p.description === 'string' ? p.description.trim() : '';\n  const total = Number(p.total);\n  need(DOC_TYPES.includes(docType), 'סוג מסמך: ' + DOC_TYPES.join(' / '));\n  need(/^CUST-\\d{4}$/u.test(customerId), 'לקוח בצורה CUST-0000');\n  need(!orderId || /^ORD-\\d{4,6}$/u.test(orderId), 'הזמנה בצורה ORD-0000, או ריק למסמך בלי הזמנה');\n  need(description.length >= 2 && description.length <= 500, 'תיאור 2–500 תווים');\n  need(Number.isFinite(total) && total > 0 && total <= 1000000, 'סכום כולל מע\"מ, חיובי');\n  const paymentStatus = docType === 'TaxInvoice' ? (text(p.paymentStatus) === 'Paid' ? 'Paid' : 'Unpaid') : 'Paid';\n  // טיוטה בלבד. WF1 מאמת אותה (לקוח קיים, הזמנה, מע\"מ, כפילות) ומפיק מספר\n  payload = { draft: { DocType: docType, CustomerId: customerId, OrderId: orderId, Description: description, Total: Math.round(total * 100) / 100, PaymentStatus: paymentStatus, Status: 'Draft' } };\n  // הזמנה שבוטלה או זוכתה לא מקבלת מסמך מס (כלל 10 ב-WF1). בודקים כבר כאן, כדי לא ליצור טיוטה שתידחה\n  formula = { order: orderId ? '{OrderId}=' + q(orderId) : 'FALSE()' };\n} else if (action === 'order.status') {\n  const orderId = text(p.orderId).toUpperCase();\n  const status = text(p.status);\n  need(/^ORD-\\d{4,6}$/u.test(orderId), 'הזמנה בצורה ORD-0000');\n  need(ORDER_STATUS.includes(status), 'סטטוס: ' + ORDER_STATUS.join(' / '));\n  payload = { orderId, status };\n  formula = { order: '{OrderId}=' + q(orderId), invoices: '{OrderId}=' + q(orderId) };\n} else if (action === 'task.update') {\n  const recordId = text(p.recordId);\n  const status = text(p.status);\n  need(/^rec[A-Za-z0-9]{14}$/u.test(recordId), 'מזהה רשומה של Airtable (rec…)');\n  need(TASK_STATUS.includes(status), 'סטטוס משימה: ' + TASK_STATUS.join(' / '));\n  payload = { recordId, status };\n} else {\n  return fail(400, 'unknown_action', 'פעולה לא מוכרת');\n}\n\nif (errors.length) return fail(400, 'invalid', 'חלק מהפרטים חסרים או לא תקינים: ' + errors.join('; '));\nreturn [{ json: { route: action, payload, formula } }];\n"
+      }
+    },
+    {
+      "id": "d93411a4-fd71-4898-99a2-9885f0afd720",
+      "name": "לפי פעולה (צוות)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        448,
+        3120
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "שגיאה",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "error"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "לוח בקרה",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "dashboard"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "רשימה",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "list"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "טיוטת מסמך",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "invoice.draft"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "סטטוס הזמנה",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "order.status"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "משימה",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "task.update"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5b87f523-7285-45b2-9460-b3c693890fe3",
+      "name": "תשובה לצוות",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2720,
+        3312
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.response) }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus || 200 }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-Content-Type-Options",
+                "value": "nosniff"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "6051b504-7370-4a22-bcdd-7a5a2bf80473",
+      "name": "מסמכים",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        2528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "Status",
+            "DocType",
+            "IssueDate",
+            "Total",
+            "PaymentStatus"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "00f503d0-8061-4bfa-bafd-a29c5b720afe",
+      "name": "לידים",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        928,
+        2528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Leads"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "Status"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "746663a0-8074-42f8-8ea8-9cdb97138326",
+      "name": "משימות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1152,
+        2528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Tasks"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "Title",
+            "Type",
+            "Status",
+            "DueDate",
+            "Priority"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "a4c5a228-dc2e-4374-9c7a-5cf3a2ebccc4",
+      "name": "הזמנות לצוות",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1376,
+        2528
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "Status"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "96db8010-5926-47ab-866b-b0b974b206fc",
+      "name": "חישוב לוח הבקרה",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        2528
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · dashboard (R42): מספרים ללוח הבקרה של הצוות.\n// הקוד הזה רץ בצומת Code \"חישוב לוח הבקרה\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: חמישה סיכומים מארבע טבלאות (הכנסה החודש, מסמכים פתוחים, לידים לפי מצב, משימות להיום,\n// הזמנות לפי מצב). בצמתי Summarize זה היה 5 צמתים ומיזוג. הבדיקות: tests/wf13-staff.test.js.\n\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nconst round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;\nconst today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());\nconst month = today.slice(0, 7);\nconst countBy = (list, field) => list.reduce((acc, r) => { const k = text(r[field]) || 'ללא'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});\n\nconst invoices = rows('מסמכים');\nconst leads = rows('לידים');\nconst tasks = rows('משימות');\nconst orders = rows('הזמנות לצוות');\n\nconst issuedMonth = invoices.filter((i) => text(i.Status) === 'Issued' && text(i.IssueDate).slice(0, 7) === month && text(i.DocType) !== 'Receipt');\nconst unpaid = invoices.filter((i) => text(i.Status) === 'Issued' && text(i.PaymentStatus) === 'Unpaid');\nconst inProgress = invoices.filter((i) => ['Draft', 'Queued', 'Processing'].includes(text(i.Status)));\nconst rejected = invoices.filter((i) => text(i.Status) === 'Rejected');\n// פניות שירות (Type=Service, D-19) שעוד לא טופלו. משימה בלי Type נחשבת Sales\nconst serviceOpen = tasks.filter((t) => text(t.Type) === 'Service' && text(t.Status) !== 'Done');\nconst openToday = tasks\n  .filter((t) => text(t.Status) !== 'Done' && text(t.DueDate) && text(t.DueDate) <= today)\n  .sort((a, b) => text(a.DueDate).localeCompare(text(b.DueDate)));\n\nreturn [{\n  json: {\n    httpStatus: 200,\n    response: {\n      ok: true,\n      asOf: today,\n      revenueMonth: { month, total: round2(issuedMonth.reduce((s, i) => s + (Number(i.Total) || 0), 0)), documents: issuedMonth.length },\n      invoices: {\n        unpaid: { count: unpaid.length, total: round2(unpaid.reduce((s, i) => s + (Number(i.Total) || 0), 0)) },\n        inProgress: inProgress.length,\n        rejected: rejected.length,\n      },\n      leadsByStatus: countBy(leads, 'Status'),\n      tasksToday: {\n        count: openToday.length,\n        items: openToday.slice(0, 10).map((t) => ({ id: t.id, title: text(t.Title), type: text(t.Type) || 'Sales', due: text(t.DueDate), priority: text(t.Priority), status: text(t.Status) })),\n      },\n      serviceOpen: serviceOpen.length,\n      ordersByStatus: countBy(orders, 'Status'),\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "471fab8c-ea56-4c3e-baf4-49d547e9bedd",
+      "name": "רשימה מהטבלה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        2896
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ ({ Orders: 'tblXXXXXXXXXXXXXX', Invoices: 'tblXXXXXXXXXXXXXX', Leads: 'tblXXXXXXXXXXXXXX', Tasks: 'tblXXXXXXXXXXXXXX', Customers: 'tblXXXXXXXXXXXXXX', Products: 'tblXXXXXXXXXXXXXX', ErrorLog: 'tblXXXXXXXXXXXXXX' })[$json.payload.table] }}"
+        },
+        "returnAll": true,
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "3850a645-21f2-4a6d-8dfe-731c7146e1d8",
+      "name": "סינון השדות",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        2896
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · list: רשימה מטבלה אחת, רק עם השדות שמותר להראות.\n// הקוד הזה רץ בצומת Code \"סינון השדות\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: רשימת שדות מותרת לכל טבלה (allowlist), סינון לפי Type ב-Tasks, מיון לפי זמן יצירה וחיתוך ל-limit.\n// ב-Tasks משימה בלי Type נחשבת Sales (D-19), ולכן היא גם מוצגת כך.\n// שדות פנימיים לא יוצאים: Orders.Notes (סימוני תשלום), מזהי Gmail, קישורי הרצה ב-ErrorLog.\n// הבדיקות: tests/wf13-staff.test.js.\n\nconst FIELDS = {\n  Orders: ['OrderId', 'StoreOrderId', 'CustomerId', 'Lines', 'Total', 'Status', 'OrderDate', 'InvoiceId'],\n  Invoices: ['InvoiceId', 'InvoiceNumber', 'DocType', 'CustomerId', 'OrderId', 'Total', 'Status', 'PaymentStatus', 'IssueDate', 'PdfUrl', 'ErrorReason'],\n  Leads: ['Name', 'Email', 'Company', 'Phone', 'Status', 'Source', 'Interest', 'CustomerId'],\n  Tasks: ['Title', 'Type', 'Channel', 'Status', 'DueDate', 'Priority', 'RelatedId', 'Notes'],\n  Customers: ['CustomerId', 'Name', 'Email', 'Phone', 'Company', 'Type', 'City'],\n  Products: ['ProductId', 'Name', 'Category', 'Price', 'InStock'],\n  ErrorLog: ['Summary', 'Workflow', 'Node', 'Message', 'Severity', 'Status', 'RecordRef'],\n};\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst req = $('בדיקת בקשת צוות').first().json.payload;\nconst allowed = FIELDS[req.table] || [];\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\nlet all = $input.all().map((i) => flat(i.json)).filter((r) => r && r.id);\nif (req.table === 'Tasks') all = all.map((r) => ({ ...r, Type: text(r.Type) || 'Sales' }));\nif (req.type) all = all.filter((r) => r.Type === req.type);\nall.sort((a, b) => String(b.createdTime || '').localeCompare(String(a.createdTime || '')));\nconst pick = (r) => {\n  const out = { id: r.id, createdTime: r.createdTime || '' };\n  for (const f of allowed) {\n    if (r[f] === undefined || r[f] === null) continue;\n    out[f] = typeof r[f] === 'string' && r[f].length > 600 ? r[f].slice(0, 600) + '…' : r[f];\n  }\n  return out;\n};\nreturn [{ json: { httpStatus: 200, response: { ok: true, table: req.table, type: req.type || '', total: all.length, count: Math.min(all.length, req.limit), fields: allowed, rows: all.slice(0, req.limit).map(pick) } } }];\n"
+      }
+    },
+    {
+      "id": "16fb105e-2177-4f84-a997-8460554f94bc",
+      "name": "טיוטת מסמך ידנית",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1152,
+        3120
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DocType": "={{ $('בדיקת בקשת צוות').first().json.payload.draft.DocType }}",
+            "CustomerId": "={{ $('בדיקת בקשת צוות').first().json.payload.draft.CustomerId }}",
+            "OrderId": "={{ $('בדיקת בקשת צוות').first().json.payload.draft.OrderId }}",
+            "Description": "={{ $('בדיקת בקשת צוות').first().json.payload.draft.Description }}",
+            "Total": "={{ $('בדיקת בקשת צוות').first().json.payload.draft.Total }}",
+            "PaymentStatus": "={{ $('בדיקת בקשת צוות').first().json.payload.draft.PaymentStatus }}",
+            "Status": "Draft"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "DocType",
+              "displayName": "DocType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CustomerId",
+              "displayName": "CustomerId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "OrderId",
+              "displayName": "OrderId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PaymentStatus",
+              "displayName": "PaymentStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "ebc1f733-b869-4352-ae21-2b1c31c7aeae",
+      "name": "תשובה: טיוטה נוצרה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1376,
+        3120
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "httpStatus",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "d2",
+              "name": "response",
+              "value": "={{ ({ ok: true, status: 'draft', recordId: $json.id, message: 'הטיוטה נשמרה. WF1 בודק אותה ומפיק מספר' }) }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "29c1c6d9-f5bb-4dd6-b506-e334cba6bc21",
+      "name": "הזמנה לעדכון",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        3504
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "filterByFormula": "={{ $('בדיקת בקשת צוות').first().json.formula.order }}",
+        "returnAll": true,
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "6d39ef04-62e1-4b0d-bbf9-d503b821bed2",
+      "name": "לקוח להזמנה לעדכון",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        928,
+        3504
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Customers"
+        },
+        "filterByFormula": "={{ '{CustomerId}=\"' + String(($json.fields || {}).CustomerId || '-').replace(/[^A-Z0-9-]/g, '') + '\"' }}",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "CustomerId",
+            "Company"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "16601ab2-d259-4b7a-a1e4-566447d2df8f",
+      "name": "מסמכים להזמנה לעדכון",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1152,
+        3504
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "filterByFormula": "={{ $('בדיקת בקשת צוות').first().json.formula.invoices }}",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "InvoiceId",
+            "OrderId",
+            "Status",
+            "DocType"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "dc26363f-a16f-4e08-8458-7311dac90274",
+      "name": "בדיקת מעבר סטטוס",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1376,
+        3504
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF13 · order.status: שינוי מצב הזמנה מהצוות, רק במעברים המותרים.\n// הקוד הזה רץ בצומת Code \"בדיקת מעבר סטטוס\" ב-WF13 (מצב Run Once for All Items).\n// Why Code: טבלת מעברים אחת, ועוד הכנת טיוטת מסמך כשהצוות מאשר תשלום (למשל העברה בנקאית).\n// הבדיקות: tests/wf13-staff.test.js.\n//\n// פלט: route 'update' (מעדכנים, ואולי יוצרים טיוטה) או 'done' (תשובה בלבד).\n\nconst NEXT = {\n  New: ['Paid', 'Cancelled'],\n  Paid: ['Shipped', 'Cancelled'],\n  Shipped: ['Delivered'],\n  Delivered: ['Refunded'],\n};\nconst LIVE = ['Draft', 'Queued', 'Processing', 'Issued'];\nconst flat = (j) => (j && j.fields ? { id: j.id, createdTime: j.createdTime, ...j.fields } : j);\nconst rows = (name) => $(name).all().map((i) => flat(i.json)).filter((r) => r && r.id);\nconst text = (v) => (v === undefined || v === null ? '' : String(v)).trim();\n\nconst req = $('בדיקת בקשת צוות').first().json.payload;\nconst order = rows('הזמנה לעדכון')[0] || null;\nconst customer = rows('לקוח להזמנה לעדכון')[0] || null;\nconst invoices = rows('מסמכים להזמנה לעדכון');\n\nif (!order) return [{ json: { route: 'done', httpStatus: 200, response: { ok: false, status: 'rejected', reason: 'order_not_found', message: 'ההזמנה ' + req.orderId + ' לא נמצאה' } } }];\nconst from = text(order.Status);\nif (!(NEXT[from] || []).includes(req.status)) {\n  return [{ json: { route: 'done', httpStatus: 200, response: { ok: false, status: 'rejected', reason: 'bad_transition', orderId: order.OrderId, from, message: 'אי אפשר לעבור מ-' + (from || 'ללא מצב') + ' ל-' + req.status + '. מותר: ' + ((NEXT[from] || []).join(' / ') || 'אין מעבר') } } }];\n}\n\n// אישור תשלום ידני (New→Paid): כמו בתשלום מהחנות, טיוטת מסמך אחת להזמנה. WF1 מאמת ומפיק\nlet invoice = null;\nif (from === 'New' && req.status === 'Paid') {\n  const hasDoc = invoices.some((i) => LIVE.includes(text(i.Status)) && text(i.DocType) !== 'Receipt');\n  if (!hasDoc) {\n    invoice = {\n      DocType: customer && text(customer.Company) ? 'TaxInvoice' : 'TaxInvoiceReceipt',\n      CustomerId: order.CustomerId,\n      OrderId: order.OrderId,\n      Description: text(order.Lines) || (order.ProductId + ' × ' + (order.Quantity || 1)),\n      Total: Number(order.Total),\n      PaymentStatus: 'Paid',\n      Status: 'Draft',\n    };\n  }\n}\nreturn [{\n  json: {\n    route: 'update',\n    httpStatus: 200,\n    recordId: order.id,\n    status: req.status,\n    needInvoice: !!invoice,\n    invoice,\n    response: { ok: true, status: 'updated', orderId: order.OrderId, from, to: req.status, invoice: invoice ? 'draft' : 'none' },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "44f5db7b-18dc-4b5f-99db-7ed51cd939ef",
+      "name": "לעדכן?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        3504
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.route }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "update"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "2af1ee67-44db-4c12-9bc7-aca719fa6790",
+      "name": "עדכון סטטוס ההזמנה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1824,
+        3504
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.recordId }}",
+            "Status": "={{ $json.status }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "eec93c6b-4831-4e20-a609-375ab302cdbf",
+      "name": "טיוטה לאישור ידני?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2048,
+        3504
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('בדיקת מעבר סטטוס').first().json.needInvoice }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "e739f4c7-5b79-44bf-a06e-b9a17adbdf18",
+      "name": "טיוטה מאישור תשלום ידני",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2272,
+        3344
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DocType": "={{ $('בדיקת מעבר סטטוס').first().json.invoice.DocType }}",
+            "CustomerId": "={{ $('בדיקת מעבר סטטוס').first().json.invoice.CustomerId }}",
+            "OrderId": "={{ $('בדיקת מעבר סטטוס').first().json.invoice.OrderId }}",
+            "Description": "={{ $('בדיקת מעבר סטטוס').first().json.invoice.Description }}",
+            "Total": "={{ $('בדיקת מעבר סטטוס').first().json.invoice.Total }}",
+            "PaymentStatus": "Paid",
+            "Status": "Draft"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "DocType",
+              "displayName": "DocType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CustomerId",
+              "displayName": "CustomerId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "OrderId",
+              "displayName": "OrderId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PaymentStatus",
+              "displayName": "PaymentStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "ee34a1fa-5575-4d42-951e-8722c5f14147",
+      "name": "תשובה: הסטטוס עודכן",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2496,
+        3504
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "httpStatus",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "s2",
+              "name": "response",
+              "value": "={{ $('בדיקת מעבר סטטוס').first().json.response }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "bfea2cb0-b8c5-40f2-9adc-670c7d233a9b",
+      "name": "עדכון משימה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        3824
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Tasks"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.payload.recordId }}",
+            "Status": "={{ $json.payload.status }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "355dca71-dc0a-4893-b0bb-13338724c7f9",
+      "name": "תשובה: המשימה עודכנה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        928,
+        3824
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "t1",
+              "name": "httpStatus",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "t2",
+              "name": "response",
+              "value": "={{ ({ ok: true, status: 'updated', recordId: $json.id, taskStatus: $json.fields.Status }) }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9366ec16-39bc-41b8-97f7-9711e2da544d",
+      "name": "Sticky Note 124f10d5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -208
+      ],
+      "parameters": {
+        "content": "## WF13 · ה-API של האפליקציה\nשני Webhooks (POST, JSON), כל אחד עם צומת תשובה משלו.\n**ai-erp-public**: החנות והטופס. בלי סוד, כי לאתר אין שרת. ההגנה: בדיקת מבנה ואורך, רשימת מקורות (CORS), ומגבלת קצב לכל IP.\n**ai-erp-staff**: מערכת הצוות. כותרת x-aierp-key (credential \"AI-ERP · קוד צוות\"). הקוד נשמר בדפדפן רק לזמן הלשונית.\nמחירים תמיד מ-Products, אף פעם לא מהדפדפן.\nהקוד של צמתי ה-Code: workflows/src/wf13-*.js, נבדק ב-tests/wf13-*.test.js.",
+        "color": 4,
+        "width": 3808,
+        "height": 176
+      }
+    },
+    {
+      "id": "7b95ffdf-3054-41ea-b81d-3023cf278bc1",
+      "name": "Sticky Note 028acbdf",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        0
+      ],
+      "parameters": {
+        "content": "## 📥 מהאתר\nליד ← WF3. הזמנה ← חישוב מחדש, לקוח לפי מייל, ORD הבא, ואותו SE פעמיים מחזיר את הקיימת.\nתשלום (הדמיה) ← סכום באגורות, רק מ-New, סימון PAY:<txId> ב-Notes וקריאה חוזרת, Paid וטיוטה ב-Invoices (WF1 אוסף).\nמעקב ← רק כשהמייל והמספר שייכים זה לזה. צ'אט ← \"מוח השירות\" (WF5b). העברה לנציג: המוח פותח משימה בעצמו, כאן לא פותחים שנייה.",
+        "color": 5,
+        "width": 3808,
+        "height": 2048
+      }
+    },
+    {
+      "id": "1c71b0c6-c316-4901-b1a5-a9a355bb1899",
+      "name": "Sticky Note ff5791ae",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        2240
+      ],
+      "parameters": {
+        "content": "## 📝 מהצוות\nלוח בקרה (R42), רשימה מטבלה עם שדות מותרים בלבד (ב-Tasks אפשר לסנן Type, ריק = Sales), טיוטת מסמך ידנית (R27, לא להזמנה שבוטלה או זוכתה), שינוי סטטוס הזמנה במעברים מותרים בלבד, ועדכון משימה.\nאישור תשלום ידני (New→Paid) יוצר גם טיוטת מסמך, כמו תשלום מהחנות.",
+        "color": 5,
+        "width": 2944,
+        "height": 1856
+      }
+    },
+    {
+      "id": "6cbb1442-cd1e-4531-8ec7-29a8d7a81a39",
+      "name": "Sticky Note c32485cd",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        656,
+        704
+      ],
+      "parameters": {
+        "content": "## ❗ גבולות\npayment.confirmed מהדפדפן הוא הדמיה בלבד: מי שיודע מספר הזמנה ומייל יכול לסמן אותה כשולמה. בעסק אמיתי ההודעה מגיעה מספק הסליקה, חתומה, לשרת. לא מהדפדפן.\nמגבלת הקצב נשמרת רק בהרצות אמיתיות. שתי הזמנות באותה שנייה עלולות לקבל אותו ORD: מתאים להדגמה, לא לעומס.\nכל שגיאה חוזרת כ-JSON קצר בעברית, בלי פרטים פנימיים. כשל באמצע עובר ל-WF-ERR.",
+        "color": 3,
+        "width": 2912,
+        "height": 544
+      }
+    },
+    {
+      "id": "ca66944b-3261-4fae-9fed-420e975ecb2f",
+      "name": "הזמנה לטיוטה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        3120
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Orders"
+        },
+        "filterByFormula": "={{ $('בדיקת בקשת צוות').first().json.formula.order }}",
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "OrderId",
+            "Status"
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "5737b343-5746-4d26-bd89-05add5a3f832",
+      "name": "ההזמנה פתוחה למסמך?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        928,
+        3120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "draft-open",
+              "leftValue": "={{ !['Cancelled', 'Refunded'].includes(String(($json.fields || {}).Status || '')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "543bda35-6a3e-47de-8584-c3fb07a2a29f",
+      "name": "תשובה: ההזמנה סגורה",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1152,
+        3312
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "httpStatus",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "c2",
+              "name": "response",
+              "value": "={{ ({ ok: false, status: 'rejected', reason: 'order_closed', message: 'ההזמנה בוטלה או זוכתה, ולכן לא מפיקים לה מסמך מס' }) }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "בקשה מהאתר": {
+      "main": [
+        [
+          {
+            "node": "בדיקת הבקשה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת הבקשה": {
+      "main": [
+        [
+          {
+            "node": "לפי פעולה (אתר)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לפי פעולה (אתר)": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "שמירת הליד ב-WF3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "מוצרים",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ההזמנה לתשלום",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "הזמנה למעקב",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "מוח השירות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "שמירת הליד ב-WF3": {
+      "main": [
+        [
+          {
+            "node": "תשובת ליד",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובת ליד": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מוצרים": {
+      "main": [
+        [
+          {
+            "node": "לקוחות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לקוחות": {
+      "main": [
+        [
+          {
+            "node": "הזמנות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הזמנות": {
+      "main": [
+        [
+          {
+            "node": "חישוב ההזמנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חישוב ההזמנה": {
+      "main": [
+        [
+          {
+            "node": "ליצור הזמנה?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ליצור הזמנה?": {
+      "main": [
+        [
+          {
+            "node": "לקוח חדש?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לקוח חדש?": {
+      "main": [
+        [
+          {
+            "node": "יצירת לקוח",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "יצירת הזמנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יצירת לקוח": {
+      "main": [
+        [
+          {
+            "node": "יצירת הזמנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "יצירת הזמנה": {
+      "main": [
+        [
+          {
+            "node": "תשובה: ההזמנה נשמרה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ההזמנה לתשלום": {
+      "main": [
+        [
+          {
+            "node": "לקוח ההזמנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לקוח ההזמנה": {
+      "main": [
+        [
+          {
+            "node": "מסמכים להזמנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מסמכים להזמנה": {
+      "main": [
+        [
+          {
+            "node": "בדיקת התשלום",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת התשלום": {
+      "main": [
+        [
+          {
+            "node": "תוצאת בדיקת התשלום",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תוצאת בדיקת התשלום": {
+      "main": [
+        [
+          {
+            "node": "כתיבת סימון התשלום",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "רישום ב-ErrorLog",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "כתיבת סימון התשלום": {
+      "main": [
+        [
+          {
+            "node": "קריאה חוזרת של ההזמנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "קריאה חוזרת של ההזמנה": {
+      "main": [
+        [
+          {
+            "node": "אימות הסימון",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "אימות הסימון": {
+      "main": [
+        [
+          {
+            "node": "הסימון שלנו?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הסימון שלנו?": {
+      "main": [
+        [
+          {
+            "node": "סימון ההזמנה Paid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "סימון ההזמנה Paid": {
+      "main": [
+        [
+          {
+            "node": "צריך טיוטת מסמך?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "צריך טיוטת מסמך?": {
+      "main": [
+        [
+          {
+            "node": "טיוטה ב-Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תשובה: התשלום נקלט",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "טיוטה ב-Invoices": {
+      "main": [
+        [
+          {
+            "node": "תשובה: התשלום נקלט",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובה: התשלום נקלט": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "רישום ב-ErrorLog": {
+      "main": [
+        [
+          {
+            "node": "משימה לבדיקת התשלום",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "משימה לבדיקת התשלום": {
+      "main": [
+        [
+          {
+            "node": "תשובה: התשלום נדחה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובה: התשלום נדחה": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הזמנה למעקב": {
+      "main": [
+        [
+          {
+            "node": "לקוח למעקב",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לקוח למעקב": {
+      "main": [
+        [
+          {
+            "node": "תשובת מעקב",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובת מעקב": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מוח השירות": {
+      "main": [
+        [
+          {
+            "node": "תשובת הצ'אט",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובת הצ'אט": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובה: ההזמנה נשמרה": {
+      "main": [
+        [
+          {
+            "node": "תשובה לאתר",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בקשה מהצוות": {
+      "main": [
+        [
+          {
+            "node": "בדיקת בקשת צוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת בקשת צוות": {
+      "main": [
+        [
+          {
+            "node": "לפי פעולה (צוות)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לפי פעולה (צוות)": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "מסמכים",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "רשימה מהטבלה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "הזמנה לטיוטה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "הזמנה לעדכון",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "עדכון משימה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מסמכים": {
+      "main": [
+        [
+          {
+            "node": "לידים",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לידים": {
+      "main": [
+        [
+          {
+            "node": "משימות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "משימות": {
+      "main": [
+        [
+          {
+            "node": "הזמנות לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הזמנות לצוות": {
+      "main": [
+        [
+          {
+            "node": "חישוב לוח הבקרה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "חישוב לוח הבקרה": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "רשימה מהטבלה": {
+      "main": [
+        [
+          {
+            "node": "סינון השדות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "סינון השדות": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "טיוטת מסמך ידנית": {
+      "main": [
+        [
+          {
+            "node": "תשובה: טיוטה נוצרה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובה: טיוטה נוצרה": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הזמנה לעדכון": {
+      "main": [
+        [
+          {
+            "node": "לקוח להזמנה לעדכון",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לקוח להזמנה לעדכון": {
+      "main": [
+        [
+          {
+            "node": "מסמכים להזמנה לעדכון",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מסמכים להזמנה לעדכון": {
+      "main": [
+        [
+          {
+            "node": "בדיקת מעבר סטטוס",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת מעבר סטטוס": {
+      "main": [
+        [
+          {
+            "node": "לעדכן?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לעדכן?": {
+      "main": [
+        [
+          {
+            "node": "עדכון סטטוס ההזמנה",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "עדכון סטטוס ההזמנה": {
+      "main": [
+        [
+          {
+            "node": "טיוטה לאישור ידני?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "טיוטה לאישור ידני?": {
+      "main": [
+        [
+          {
+            "node": "טיוטה מאישור תשלום ידני",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תשובה: הסטטוס עודכן",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "טיוטה מאישור תשלום ידני": {
+      "main": [
+        [
+          {
+            "node": "תשובה: הסטטוס עודכן",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובה: הסטטוס עודכן": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "עדכון משימה": {
+      "main": [
+        [
+          {
+            "node": "תשובה: המשימה עודכנה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובה: המשימה עודכנה": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הזמנה לטיוטה": {
+      "main": [
+        [
+          {
+            "node": "ההזמנה פתוחה למסמך?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ההזמנה פתוחה למסמך?": {
+      "main": [
+        [
+          {
+            "node": "טיוטת מסמך ידנית",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "תשובה: ההזמנה סגורה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "תשובה: ההזמנה סגורה": {
+      "main": [
+        [
+          {
+            "node": "תשובה לצוות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID",
+    "timezone": "Asia/Jerusalem"
+  },
+  "nodeGroups": [
+    {
+      "id": "c7bdad3f-2912-486a-a1bc-b44b60e59ad6",
+      "name": "אתר · ליד",
+      "description": "lead.create: הליד עובר ל-WF3, והתשובה לאתר אחידה",
+      "nodeIds": [
+        "4a6bc92a-9109-4dff-9051-14a70e7c6b94",
+        "5cd0e423-9569-4709-88d0-efcacec7bcbd"
+      ]
+    },
+    {
+      "id": "d170e7d8-558e-431e-9394-1f113d69f4a2",
+      "name": "אתר · מעקב הזמנה",
+      "description": "order.track: תשובה רק כשהמייל והמספר שייכים זה לזה",
+      "nodeIds": [
+        "8106ab0e-151c-4411-823c-88de8906285e",
+        "cf7f6ef6-7ffd-4ff8-b691-c628efd6a35f",
+        "ae847b28-6757-4b1b-93a4-5f84b0f9dc18"
+      ]
+    },
+    {
+      "id": "ca1c0761-1028-4c9a-ae49-4f0eba5e0854",
+      "name": "אתר · צ'אט",
+      "description": "chat: מוח השירות (כבוי עד שיהיה ID), אחרת 'לא זמין'",
+      "nodeIds": [
+        "9902292c-7b10-42da-a99e-5ed52b4a239b",
+        "cfe977da-e06a-46ef-943c-71b3dbbf4d2f"
+      ]
+    },
+    {
+      "id": "f21fe60c-4a34-4370-9dcc-c8e13b27111c",
+      "name": "צוות · לוח בקרה",
+      "description": "dashboard (R42)",
+      "nodeIds": [
+        "6051b504-7370-4a22-bcdd-7a5a2bf80473",
+        "00f503d0-8061-4bfa-bafd-a29c5b720afe",
+        "746663a0-8074-42f8-8ea8-9cdb97138326",
+        "a4c5a228-dc2e-4374-9c7a-5cf3a2ebccc4",
+        "96db8010-5926-47ab-866b-b0b974b206fc"
+      ]
+    },
+    {
+      "id": "a65b2685-f6dc-48ff-865a-42ee8f584495",
+      "name": "צוות · רשימה",
+      "description": "list: שדות מותרים בלבד, סינון Type ב-Tasks",
+      "nodeIds": [
+        "471fab8c-ea56-4c3e-baf4-49d547e9bedd",
+        "3850a645-21f2-4a6d-8dfe-731c7146e1d8"
+      ]
+    },
+    {
+      "id": "f786f5d1-ae92-49c2-aef7-a2cfedc6ba4e",
+      "name": "צוות · משימה",
+      "description": "task.update",
+      "nodeIds": [
+        "bfea2cb0-b8c5-40f2-9adc-670c7d233a9b",
+        "355dca71-dc0a-4893-b0bb-13338724c7f9"
+      ]
+    }
+  ],
+  "pinData": {},
+  "active": false
+}

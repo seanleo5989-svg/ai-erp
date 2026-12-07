@@ -1,0 +1,683 @@
+{
+  "name": "AI-ERP · WF7 העלאת המוצרים ל-Qdrant (ידני או מ-workflow אחר, מחליף גרסה קודמת)",
+  "description": "העלאת קטלוג המוצרים (Airtable Products, 27 הדגמים של החנות) לאוסף products ב-Qdrant: טקסט אחד לכל מוצר, embeddings, ספירה, ורק אז מחיקת הגרסה הקודמת. ידני או מ-workflow אחר. לא מפורסם.",
+  "nodes": [
+    {
+      "id": "b81336f4-5a55-4517-a285-27c94e3c963f",
+      "name": "הפעלה ידנית",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        60
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "bd66e1bd-7fc1-4d9c-826d-3c01e6fda4ed",
+      "name": "הגדרות",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "wf7-qdrant-url",
+              "name": "qdrantUrl",
+              "value": "https://YOUR-CLUSTER.cloud.qdrant.io:6333",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6d5a7373-9cf1-4f15-84fe-dd7be85ed2d9",
+      "name": "הפעלה מ-workflow אחר",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -340,
+        220
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "7668f74a-f7a2-4d0a-8cae-6cd51dcca0b4",
+      "name": "כל המוצרים",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Products"
+        },
+        "returnAll": true,
+        "options": {
+          "fields": [
+            "ProductId",
+            "Name",
+            "Category",
+            "Price",
+            "InStock",
+            "Description"
+          ]
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "78e39871-8330-451f-91ab-ac8391463287",
+      "name": "בניית טקסט למוצרים",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF7 · טקסט אחד בעברית לכל מוצר, לפני ההעלאה ל-Qdrant.\n// הקוד הזה רץ בצומת Code \"בניית טקסט למוצרים\" ב-WF7 (מצב Run Once for All Items).\n// Why Code: מכל רשומת Products צריך לבנות טקסט אחד לחיפוש (שם, מותג, קטגוריה, מחיר, אחריות, מלאי, תיאור)\n// ו-metadata לשורת המקור בתשובת הבוט. בצומת Set זה היה ביטוי ארוך אחד, והבדיקות שלפני העלות\n// (אין מוצרים, מזהה כפול, יותר מדי מוצרים, כתובת Qdrant חסרה) צריכות לעצור את כל ההרצה, לא פריט אחד.\n// הבדיקות המקומיות: tests/wf7-products.test.js.\n\nconst MAX_PRODUCTS = 100; // שומר על עלות ה-embeddings. היום יש 27 דגמים\nconst MAX_TEXT = 3000; // טקסט קצר מזה נשאר נקודה אחת ב-Qdrant (ה-splitter חותך רק מעל 4000)\nconst PRODUCT_ID = /^[A-Z0-9][A-Z0-9-]{2,30}$/u;\n\nconst settings = $('הגדרות').first().json || {};\nconst qdrantUrl = String(settings.qdrantUrl || '').trim().replace(/\\/+$/u, '');\nif (!/^https:\\/\\/[a-z0-9.-]+(:\\d+)?$/iu.test(qdrantUrl) || /paste|your-cluster/iu.test(qdrantUrl)) {\n  throw new Error('חסרה כתובת Qdrant תקינה בצומת \"הגדרות\". מדביקים את כתובת האשכול, למשל https://xxxx.cloud.qdrant.io:6333');\n}\n\n// צומת Airtable (search) מחזיר שדות שטוחים. גם מבנה עם fields נתמך.\n// Airtable לא מחזיר תיבת סימון ריקה, ולכן InStock חסר = לא במלאי.\nconst rows = $input\n  .all()\n  .map((item) => {\n    const j = item.json || {};\n    const f = j.fields && typeof j.fields === 'object' ? j.fields : j;\n    return { recordId: String(j.id || ''), f };\n  })\n  .filter((r) => Object.keys(r.f).some((k) => k !== 'id' && k !== 'createdTime'));\n\nif (!rows.length) throw new Error('אין מוצרים בטבלת Products ב-Airtable. לא מעלים כלום, והגרסה הקודמת ב-Qdrant נשארת.');\nif (rows.length > MAX_PRODUCTS) {\n  throw new Error('בטבלת Products יש ' + rows.length + ' מוצרים. המקסימום הוא ' + MAX_PRODUCTS + ', כדי לשמור על עלות ה-embeddings.');\n}\n\nfunction clean(value) {\n  return String(value == null ? '' : value).replace(/\\s+/gu, ' ').trim();\n}\n\nfunction money(n) {\n  const [whole, cents] = Number(n).toFixed(2).split('.');\n  const grouped = whole.replace(/\\B(?=(\\d{3})+(?!\\d))/gu, ',');\n  return (cents === '00' ? grouped : grouped + '.' + cents) + ' ₪';\n}\n\n// המותג הוא המילה הראשונה בשם, אם היא באנגלית (Apple, ASUS, DJI…). שם בעברית: בלי שורת מותג\nfunction brandOf(name) {\n  const m = /^([A-Za-z][A-Za-z0-9&.-]*)\\s/u.exec(name);\n  return m ? m[1] : '';\n}\n\nconst seen = new Map();\nconst products = [];\nfor (const { recordId, f } of rows) {\n  const where = recordId ? ' (רשומה ' + recordId + ')' : '';\n  const productId = clean(f.ProductId).toUpperCase();\n  const name = clean(f.Name);\n  const price = Number(f.Price);\n  if (!PRODUCT_ID.test(productId)) throw new Error('מוצר בלי ProductId תקין' + where + '. מתקנים ב-Airtable ומריצים שוב.');\n  if (!name) throw new Error('למוצר ' + productId + ' אין שם (Name).');\n  if (!Number.isFinite(price) || price <= 0) throw new Error('למוצר ' + productId + ' אין מחיר תקין (Price).');\n  if (seen.has(productId)) {\n    throw new Error('המזהה ' + productId + ' מופיע פעמיים ב-Products' + (recordId ? ' (' + seen.get(productId) + ', ' + recordId + ')' : '') + '. משאירים רשומה אחת.');\n  }\n  seen.set(productId, recordId || '?');\n\n  const category = clean(f.Category);\n  const description = clean(f.Description);\n  const inStock = f.InStock === true || f.InStock === 'true' || f.InStock === 1;\n  const warranty = /אחריות\\s+(\\d+)\\s+חודשים/u.exec(description);\n  const brand = brandOf(name);\n\n  const lines = [name, 'מק\"ט: ' + productId];\n  if (brand) lines.push('מותג: ' + brand);\n  lines.push('קטגוריה: ' + (category || 'לא צוינה'));\n  lines.push('מחיר: ' + money(price) + ' כולל מע\"מ');\n  lines.push('אחריות: ' + (warranty ? warranty[1] + ' חודשים' : 'לא צוינה בקטלוג'));\n  lines.push('זמינות: ' + (inStock ? 'במלאי' : 'אזל מהמלאי כרגע'));\n  if (description) lines.push('תיאור: ' + description);\n  const text = lines.join('\\n');\n  if (text.length > MAX_TEXT) throw new Error('הטקסט של ' + productId + ' ארוך מ-' + MAX_TEXT + ' תווים. מקצרים את התיאור ב-Airtable.');\n\n  products.push({ productId, name, brand, category, price, inStock, warrantyMonths: warranty ? Number(warranty[1]) : null, text });\n}\n\nproducts.sort((a, b) => a.productId.localeCompare(b.productId));\nconst runId = String($execution.id);\nconst updated = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());\n\nreturn products.map((p) => ({\n  json: {\n    ...p,\n    runId,\n    updated,\n    qdrantUrl, // בלי / בסוף. צמתי ה-HTTP שאחרי ההעלאה קוראים אותה מכאן\n  },\n}));\n"
+      }
+    },
+    {
+      "id": "a980602c-7a14-483d-b80a-94baab134338",
+      "name": "העלאה ל-Qdrant",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.4,
+      "position": [
+        976,
+        0
+      ],
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "products"
+        },
+        "embeddingBatchSize": 100
+      },
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "5f772b7d-4813-405d-bb4c-e4168e628df3",
+      "name": "Embeddings (OpenAI)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        240
+      ],
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {
+          "dimensions": 1536
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "id": "a1a87244-83f5-4a92-9a96-05061eaf031b",
+      "name": "טוען המוצרים",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        1104,
+        240
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.text }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "productId",
+                "value": "={{ $json.productId }}"
+              },
+              {
+                "name": "name",
+                "value": "={{ $json.name }}"
+              },
+              {
+                "name": "category",
+                "value": "={{ $json.category }}"
+              },
+              {
+                "name": "price",
+                "value": "={{ $json.price }}"
+              },
+              {
+                "name": "inStock",
+                "value": "={{ $json.inStock }}"
+              },
+              {
+                "name": "runId",
+                "value": "={{ $json.runId }}"
+              },
+              {
+                "name": "updated",
+                "value": "={{ $json.updated }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "0c5b5dec-0ee2-4cb4-9b8b-b95906cc88b0",
+      "name": "בלי חיתוך מוצר",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        1136,
+        448
+      ],
+      "parameters": {
+        "chunkSize": 4000,
+        "chunkOverlap": 0,
+        "options": {}
+      }
+    },
+    {
+      "id": "a78eb4fc-3f2e-4375-8095-f9773b33ed04",
+      "name": "אינדקס: מזהה הרצה",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1536,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('בניית טקסט למוצרים').first().json.qdrantUrl }}/collections/products/index?wait=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{ \"field_name\": \"metadata.runId\", \"field_schema\": \"keyword\" }",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "f188dd0b-d162-4891-9448-37f6b106eecc",
+      "name": "ספירת הגרסה החדשה",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('בניית טקסט למוצרים').first().json.qdrantUrl }}/collections/products/points/count",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ exact: true, filter: { must: [{ key: 'metadata.runId', match: { value: $('בניית טקסט למוצרים').first().json.runId } }] } }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "8ceabf01-f5a9-4d1b-894a-918b381d0bc8",
+      "name": "כל המוצרים עלו?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1984,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.result.count }}",
+              "rightValue": "={{ $('בניית טקסט למוצרים').all().length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "4614286c-8f2c-4cf2-87eb-c7250b325ca9",
+      "name": "מחיקת הגרסה הקודמת",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2208,
+        -96
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('בניית טקסט למוצרים').first().json.qdrantUrl }}/collections/products/points/delete?wait=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { must_not: [{ key: 'metadata.runId', match: { value: $('בניית טקסט למוצרים').first().json.runId } }] } }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "qdrantApi": {
+          "name": "AI-ERP Qdrant"
+        }
+      }
+    },
+    {
+      "id": "74d97a05-0692-4ed4-a565-ecd8f8bab52e",
+      "name": "סיכום",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2416,
+        -96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "wf7-products",
+              "name": "products",
+              "value": "={{ $('בניית טקסט למוצרים').all().length }}",
+              "type": "number"
+            },
+            {
+              "id": "wf7-in-stock",
+              "name": "inStock",
+              "value": "={{ $('בניית טקסט למוצרים').all().filter(i => i.json.inStock).length }}",
+              "type": "number"
+            },
+            {
+              "id": "wf7-points",
+              "name": "pointsInQdrant",
+              "value": "={{ $('ספירת הגרסה החדשה').first().json.result.count }}",
+              "type": "number"
+            },
+            {
+              "id": "wf7-collection",
+              "name": "collection",
+              "value": "products",
+              "type": "string"
+            },
+            {
+              "id": "wf7-run",
+              "name": "runId",
+              "value": "={{ $('בניית טקסט למוצרים').first().json.runId }}",
+              "type": "string"
+            },
+            {
+              "id": "wf7-cleanup",
+              "name": "oldVersionRemoved",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "9ad394e7-acb6-44fa-9f21-9dc65c44c845",
+      "name": "עצירה: חסרים מוצרים ב-Qdrant",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2208,
+        128
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ 'ב-Qdrant נספרו ' + $json.result.count + ' מוצרים מההרצה הזאת, ונשלחו ' + $('בניית טקסט למוצרים').all().length + '. הגרסה הקודמת לא נמחקה. בודקים את ההרצה ומריצים שוב.' }}"
+      }
+    },
+    {
+      "id": "bff92e79-e65e-4997-b118-2caad432104c",
+      "name": "Sticky Note e4d209f3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -512,
+        -368
+      ],
+      "parameters": {
+        "content": "## WF7 · העלאת המוצרים ל-Qdrant\nמכניס את קטלוג המוצרים מ-Airtable (טבלת Products: 27 הדגמים של החנות) לאוסף `products`, שממנו בוט השירות עונה על מחיר, מלאי ואחריות.\n**איך מריצים:** \"Execute workflow\", או מ-workflow אחר אחרי שינוי בקטלוג.\n**לא מפרסמים:** רץ רק כשמוצר משתנה. embeddings עולים כסף בכל הרצה (27 מוצרים: פחות מסנט).",
+        "color": 4,
+        "width": 460,
+        "height": 752
+      }
+    },
+    {
+      "id": "737ddab5-7e18-49b9-aed2-3798d19a3de8",
+      "name": "Sticky Note 23dcc483",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        -368
+      ],
+      "parameters": {
+        "content": "### 📥 קריאת המוצרים\nב\"הגדרות\": כתובת האשכול ב-Qdrant Cloud, עם :6333 בסוף. המפתח לא כאן: הוא ב-credential \"AI-ERP Qdrant\".\nכל רשומות Products נקראות. טבלה ריקה עוצרת את ההרצה.",
+        "color": 5,
+        "width": 464,
+        "height": 576
+      }
+    },
+    {
+      "id": "7e68da27-f231-486a-a06b-d3df3a9dac59",
+      "name": "Sticky Note ceadd0dc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        672,
+        -368
+      ],
+      "parameters": {
+        "content": "### 📝 טקסט ו-embeddings\nלכל מוצר טקסט אחד בעברית: שם, מק\"ט, מותג, קטגוריה, מחיר כולל מע\"מ, אחריות, מלאי ותיאור. נקודה אחת ב-Qdrant לכל מוצר.\nלפני שמשלמים: עוצר אם אין מוצרים, יש מזהה כפול, יש יותר מ-100 מוצרים או שכתובת Qdrant חסרה.",
+        "color": 6,
+        "width": 768,
+        "height": 1008
+      }
+    },
+    {
+      "id": "f34e9dd6-7691-4216-b748-bad9c284713d",
+      "name": "Sticky Note 2c74db9c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1472,
+        -368
+      ],
+      "parameters": {
+        "content": "### ❗ החלפה בלי חור\nקודם מעלים את הגרסה החדשה וסופרים אותה. רק אם כל המוצרים עלו, מוחקים את כל הנקודות מהרצות קודמות.\nאם משהו נכשל, הגרסה הקודמת נשארת והבוט ממשיך לענות.",
+        "color": 3,
+        "width": 1120,
+        "height": 704
+      }
+    }
+  ],
+  "connections": {
+    "הפעלה ידנית": {
+      "main": [
+        [
+          {
+            "node": "הגדרות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הגדרות": {
+      "main": [
+        [
+          {
+            "node": "כל המוצרים",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הפעלה מ-workflow אחר": {
+      "main": [
+        [
+          {
+            "node": "הגדרות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "כל המוצרים": {
+      "main": [
+        [
+          {
+            "node": "בניית טקסט למוצרים",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בניית טקסט למוצרים": {
+      "main": [
+        [
+          {
+            "node": "העלאה ל-Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "העלאה ל-Qdrant": {
+      "main": [
+        [
+          {
+            "node": "אינדקס: מזהה הרצה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings (OpenAI)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "העלאה ל-Qdrant",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "טוען המוצרים": {
+      "ai_document": [
+        [
+          {
+            "node": "העלאה ל-Qdrant",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בלי חיתוך מוצר": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "טוען המוצרים",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "אינדקס: מזהה הרצה": {
+      "main": [
+        [
+          {
+            "node": "ספירת הגרסה החדשה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ספירת הגרסה החדשה": {
+      "main": [
+        [
+          {
+            "node": "כל המוצרים עלו?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "כל המוצרים עלו?": {
+      "main": [
+        [
+          {
+            "node": "מחיקת הגרסה הקודמת",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "עצירה: חסרים מוצרים ב-Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "מחיקת הגרסה הקודמת": {
+      "main": [
+        [
+          {
+            "node": "סיכום",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID",
+    "timezone": "Asia/Jerusalem",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodeGroups": [
+    {
+      "id": "f8bdef8c-c98e-4b63-abac-6407ba108af3",
+      "name": "קריאת המוצרים",
+      "description": "כתובת Qdrant וכל רשומות Products מ-Airtable",
+      "nodeIds": [
+        "bd66e1bd-7fc1-4d9c-826d-3c01e6fda4ed",
+        "7668f74a-f7a2-4d0a-8cae-6cd51dcca0b4"
+      ]
+    },
+    {
+      "id": "84c69f1e-c3d5-4cd4-859f-50b08c470784",
+      "name": "טקסט ו-embeddings",
+      "description": "טקסט אחד לכל מוצר, בדיקות לפני עלות, העלאה לאוסף products",
+      "nodeIds": [
+        "78e39871-8330-451f-91ab-ac8391463287",
+        "a980602c-7a14-483d-b80a-94baab134338",
+        "5f772b7d-4813-405d-bb4c-e4168e628df3",
+        "a1a87244-83f5-4a92-9a96-05061eaf031b",
+        "0c5b5dec-0ee2-4cb4-9b8b-b95906cc88b0"
+      ]
+    },
+    {
+      "id": "79c28e7d-6bcf-42da-8cb7-9164e8eff989",
+      "name": "החלפה בלי חור",
+      "description": "אינדקס, ספירת הגרסה החדשה, ורק אם הכול עלה: מחיקת הגרסה הקודמת",
+      "nodeIds": [
+        "a78eb4fc-3f2e-4375-8095-f9773b33ed04",
+        "f188dd0b-d162-4891-9448-37f6b106eecc",
+        "8ceabf01-f5a9-4d1b-894a-918b381d0bc8",
+        "4614286c-8f2c-4cf2-87eb-c7250b325ca9",
+        "74d97a05-0692-4ed4-a565-ecd8f8bab52e",
+        "9ad394e7-acb6-44fa-9f21-9dc65c44c845"
+      ]
+    }
+  ],
+  "pinData": {},
+  "active": false
+}

@@ -20,6 +20,8 @@ RAW_DIR הוא תיקייה מחוץ לריפו עם הייצוא הגולמי: 
     - כתובת אשכול Qdrant (xxx.cloud.qdrant.io) ← YOUR-CLUSTER.cloud.qdrant.io:6333. WF6 עוצר עם הסבר עד שמדביקים כתובת
     - פרטי התחברות: נשאר רק השם, בלי id
     - testRecipient (כתובת הבדיקה של סוכן המכירות) ← ריק
+    - שורות "**מצב:** …" בפתקים, ו"לא מפורסם" / "כבוי עד הפרסום" ב-workflow שכבר מפורסם: נמחקים (מצב רגעי, לא נכון בקובץ)
+    - Chat ID של בעל העסק בטלגרם (ownerChatId / chatId שהוא מספר ממש) ← ריק. ביטויים כמו {{ $json.chatId }} נשארים
     - שדות של החשבון (id, versionId, scopes, תאריכים, תיקייה, גרסה פעילה) לא נכתבים
 
 אחרי ייבוא ל-n8n אחר: בוחרים מחדש base וטבלאות ב-Airtable, פרטי התחברות, ואת WF8/WF-ERR ברשימה. ההסבר: workflows/README.md
@@ -44,6 +46,34 @@ QDRANT_EXAMPLES = {QDRANT_PLACEHOLDER, "https://xxxx.cloud.qdrant.io:6333"}  # �
 CODE = re.compile(r"\b(WF-ERR|WF\d+[a-z]?)\b")
 # כתובת הבדיקה של סוכן המכירות (D-17) היא כתובת אישית: לא נשמרת בריפו
 TEST_RECIPIENT = re.compile(r'("testRecipient"\s*:\s*")([^"]*)(")')
+# ה-Chat ID של בעל העסק בטלגרם (WF9 "הגדרות", WF-ERR) הוא מזהה אישי: לא נשמר בריפו.
+# ערך ריק = הבוט במצב הגדרה ועונה רק עם ה-Chat ID, כמו בהתקנה חדשה (docs/manager-bot.md)
+CHAT_FIELDS = {"ownerChatId", "chatId", "adminChatId"}
+CHAT_LITERAL = re.compile(r"^\s*-?\d{5,15}\s*$")
+# משפטי מצב שנכתבו לפני הפרסום ונשארו בפתקים/בתיאור. בקובץ המיוצא הם לא נכונים (ובייבוא ה-workflow ממילא כבוי)
+STATUS_LINE = re.compile(r"^\*\*מצב:\*\*.*(?:\n|$)", re.MULTILINE)
+STALE_WHEN_ACTIVE = [
+    (re.compile(r"\s*לא מפורסם\.\s*$"), ""),  # סוף התיאור, רק כשה-workflow מפורסם בפועל
+    (re.compile(r" \*כבוי עד הפרסום\.\*"), ""),
+    (re.compile(r"אחרי פרסום (WF[0-9a-z]+), "), ""),
+]
+
+
+def drop_stale_status(wf: dict, active: bool) -> dict:
+    def fix(text: str) -> str:
+        text = STATUS_LINE.sub("", text)
+        if active:
+            for rx, repl in STALE_WHEN_ACTIVE:
+                text = rx.sub(repl, text)
+        return text
+
+    if isinstance(wf.get("description"), str):
+        wf["description"] = fix(wf["description"])
+    for n in wf.get("nodes", []):
+        p = n.get("parameters") or {}
+        if n.get("type") == "n8n-nodes-base.stickyNote" and isinstance(p.get("content"), str):
+            p["content"] = fix(p["content"])
+    return wf
 PLACEHOLDERS = {"appXXXXXXXXXXXXXX", "tblXXXXXXXXXXXXXX"}
 # מילים של n8n שנראות כמו מזהה Airtable (app + 14 תווים), ואינן מזהה
 NOT_IDS = {"appendAttribution"}
@@ -110,12 +140,33 @@ def code_of(wf: dict) -> str:
     return m.group(1)
 
 
+def private_chat_ids(value, where: str = "") -> list[str]:
+    """מקומות עם Chat ID אמיתי (מספר ממש, לא ביטוי): שדה chatId, או השמה בשם ownerChatId בצומת Set."""
+    found = []
+    if isinstance(value, dict):
+        if value.get("name") in CHAT_FIELDS and CHAT_LITERAL.match(str(value.get("value", ""))):
+            found.append(where or str(value["name"]))
+        for k, v in value.items():
+            if k in CHAT_FIELDS and isinstance(v, (str, int)) and CHAT_LITERAL.match(str(v)):
+                found.append(where or k)
+            else:
+                found += private_chat_ids(v, where)
+    elif isinstance(value, list):
+        for v in value:
+            found += private_chat_ids(v, where)
+    return found
+
+
 def scrub(value, ids: dict[str, str]):
     if isinstance(value, dict):
         out = {}
+        if value.get("name") in CHAT_FIELDS and CHAT_LITERAL.match(str(value.get("value", ""))):
+            value = {**value, "value": ""}
         for k, v in value.items():
             if k == "credentials" and isinstance(v, dict):
                 out[k] = {t: {"name": c.get("name", "")} for t, c in v.items()}
+            elif k in CHAT_FIELDS and isinstance(v, (str, int)) and CHAT_LITERAL.match(str(v)):
+                out[k] = ""
             else:
                 out[k] = scrub(v, ids)
         return out
@@ -149,13 +200,21 @@ def clean(raw_dir: Path, only: list[str] | None = None) -> int:
         ew = out["settings"].get("errorWorkflow")
         if ew and ew not in ids:
             out["settings"]["errorWorkflow"] = "REPLACE_WITH_WORKFLOW_ID"
-        out = fix_groups(scrub(out, ids))
+        out = drop_stale_status(fix_groups(scrub(out, ids)), bool(wf.get("active")))
         out["pinData"] = {}
         out["active"] = False
         target = OUT / f"{code_of(wf)}.json"
         target.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"   ✅ {target.relative_to(ROOT).as_posix():<24} {len(out['nodes'])} צמתים")
     return check()
+
+
+JS_ESCAPE = re.compile(r"(?<!\\)\\u([0-9A-Fa-f]{4})")
+
+
+def js_chars(code: str) -> str:
+    """\\u26A0 ו-⚠ הם אותו תו ב-JavaScript. n8n שומר לפעמים את התו עצמו במקום הקוד שבקובץ המקומי."""
+    return JS_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), code)
 
 
 def problems_in(path: Path) -> list[str]:
@@ -188,6 +247,8 @@ def problems_in(path: Path) -> list[str]:
         for c in (n.get("credentials") or {}).values():
             if "id" in c:
                 found.append(f"מזהה פרטי התחברות בצומת {n.get('name')}")
+        if private_chat_ids(n.get("parameters") or {}):
+            found.append(f"Chat ID של טלגרם בצומת {n.get('name')}")
         settings = (n.get("parameters") or {}).get("jsonOutput")
         if isinstance(settings, str) and any(m.group(2) for m in TEST_RECIPIENT.finditer(settings)):
             found.append(f"כתובת בדיקה (testRecipient) בצומת {n.get('name')}")
@@ -204,7 +265,7 @@ def problems_in(path: Path) -> list[str]:
         expected = (OUT / src).read_text(encoding="utf-8").replace("\r\n", "\n")
         if code is None:
             found.append(f"אין צומת Code בשם {node_name}")
-        elif code.replace("\r\n", "\n") != expected:
+        elif code.replace("\r\n", "\n") != expected and js_chars(code.replace("\r\n", "\n")) != js_chars(expected):
             found.append(f"הקוד בצומת {node_name} שונה מ-workflows/{src}")
     return found
 
