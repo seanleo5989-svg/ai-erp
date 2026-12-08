@@ -68,16 +68,21 @@
   new MutationObserver(function () { if (!motionOk()) { video.pause(); finish(); } })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
 
+  // כפתור "דלג" מופיע רק כשהסרטון באמת מתנגן. עד אז רואים את הלוגו הרגיל
+  function started() {
+    if (finished) return;
+    box.classList.add('is-playing');
+    if (!skip.parentNode) box.appendChild(skip);
+  }
   box.appendChild(video);
-  box.appendChild(skip);
   var p = video.play();
   if (p && typeof p.then === 'function') {
-    p.then(function () { box.classList.add('is-playing'); }, fail);
+    p.then(started, fail);
   } else {
-    box.classList.add('is-playing');
+    started();
   }
-  // אם הסרטון לא התחיל תוך 2.5 שניות (רשת איטית), מוותרים עליו
-  setTimeout(function () { if (!finished && video.currentTime === 0) fail(); }, 2500);
+  // אם הסרטון לא התחיל תוך 6 שניות (רשת איטית, או הקובץ עוד לא בשרת הקרוב), מוותרים עליו
+  setTimeout(function () { if (!finished && video.currentTime === 0) fail(); }, 6000);
 }());
 
 /* קרוסלת המוצרים מאחורי הלוגו: משכפלים את הפס פעם אחת כדי שהלולאה תהיה רציפה, ורק אז מפעילים תנועה.
