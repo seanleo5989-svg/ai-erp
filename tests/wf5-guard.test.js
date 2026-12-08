@@ -302,3 +302,15 @@ test('בלי סוג מוצר: productCategories ריק ו-productQuery = searchQ
   const en = one('What is your return policy?');
   assert.equal(en.productQuery, en.searchQuery);
 });
+
+// 3.3 (08.12): בתוך "מסכים וטלוויזיות" השומר מסמן אם השאלה על טלוויזיה או על מסך מחשב. "בחירת קטעים" מסננת לפי הגודל
+test('סוג מסך: טלוויזיה, מסך מחשב, או לא ברור', () => {
+  assert.equal(one('אני רוצה עזרה בקניית טלוויזיה').productKind, 'tv');
+  assert.equal(one('I need a TV for my living room').productKind, 'tv');
+  assert.equal(one('מחפש מסך מחשב לגיימינג').productKind, 'monitor');
+  assert.equal(one('Do you sell monitors?').productKind, 'monitor');
+  assert.equal(one('יש לכם מסכים?').productKind, '');
+  assert.equal(one('טלוויזיה או מסך מחשב, מה עדיף?').productKind, '');
+  assert.equal(one('Do you sell headphones?').productKind, '');
+  assert.equal(one('מה עם הסטטוס?').productKind ?? '', '');
+});

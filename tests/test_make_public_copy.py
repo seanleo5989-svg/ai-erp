@@ -57,7 +57,7 @@ class LeakScanTest(unittest.TestCase):
         self.assertClean("[[D-07]] ו-[חסר] בסוגר אחד")
 
     def test_internal_files_are_excluded(self):
-        for path in ["docs/handoff/C1.md", "docs/tasks/C5.md", "docs/TASKS.md", "scripts/team.py", "team.cmd",
+        for path in ["docs/handoff/C1.md", "docs/tasks/C5.md", "docs/TASKS.md", "scripts/team.py", "team.cmd", "00-פתיחת-החנות-וה-CRM.cmd",
                      "config/n8n.local.json", ".env", ".env.local", "docs/lecture-notes.md"]:
             self.assertTrue(m.excluded(path), path)
         for path in [".env.example", "README.md", "docs/rag/01-shipping.md", "workflows/WF1.json", "config/n8n.example.json"]:

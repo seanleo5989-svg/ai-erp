@@ -35,7 +35,7 @@ test('מייל ומספר של אותו לקוח: מציגים סטטוס, תא�
   assert.equal(r.kind, 'order_ok');
   assert.match(r.reply, /מצאנו את ההזמנה SE-10231/u);
   assert.match(r.reply, /סטטוס: נשלחה/u);
-  assert.match(r.reply, /תאריך הזמנה: 20\.11\.2026/u);
+  assert.match(r.reply, /תאריך הזמנה: 20\/11\/2026/u);
   assert.match(r.reply, /סכום: 1,790 ₪/u);
   assert.ok(!r.reply.includes('נועה'));
 });

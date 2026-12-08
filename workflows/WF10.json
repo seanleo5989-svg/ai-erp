@@ -1,0 +1,445 @@
+{
+  "name": "AI-ERP · WF10 אישור מנהל לפניית שירות (Human-in-the-loop)",
+  "description": "Human-in-the-loop עם timeout: בוט המנהל שואל את הבעלים, התשובה נשלחת ללקוח בבוט השירות. לא מפורסם עד אישור שון.",
+  "nodes": [
+    {
+      "id": "0088fbe5-e81b-4914-bc52-86e94df29f52",
+      "name": "פנייה שהועברה לנציג",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "sessionId",
+              "type": "string"
+            },
+            {
+              "name": "channel",
+              "type": "string"
+            },
+            {
+              "name": "taskRecordId",
+              "type": "string"
+            },
+            {
+              "name": "taskTitle",
+              "type": "string"
+            },
+            {
+              "name": "taskNotes",
+              "type": "string"
+            },
+            {
+              "name": "taskPriority",
+              "type": "string"
+            },
+            {
+              "name": "lang",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c8e6edef-90c8-407e-9a59-2dff3c15cc29",
+      "name": "הגדרות",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "wf10-owner",
+              "name": "ownerChatId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "wf10-wait",
+              "name": "waitMinutes",
+              "value": 15,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e8602ce6-711a-4fc1-8017-f70322c1a64f",
+      "name": "הכנת ההודעה למנהל",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF10 · צומת Code \"הכנת ההודעה למנהל\" (Run Once for All Items).\n// WF5b (המוח של בוט השירות) פתח משימה לנציג וקרא ל-WF10 בלי לחכות. כאן נבנית ההודעה שבוט המנהל שולח לבעלים.\n// בהודעה: מאיפה הפנייה (טלגרם או האתר), מה הלקוח כתב (מתוך הסיכום שבמשימה), ומספר המשימה.\n// לא נשלחים מייל, טלפון או מספר כרטיס: הם מוסתרים גם אם הלקוח כתב אותם בהודעה.\n// Why Code: חילוץ השאלה מתוך Notes, הסתרת פרטים אישיים, escape ל-HTML של טלגרם ובדיקת קלט במקום אחד.\n// הבדיקות המקומיות: tests/wf10.test.js\nconst input = $('פנייה שהועברה לנציג').first().json || {};\nconst cfg = $('הגדרות').first().json || {};\nconst str = (v) => (v === null || v === undefined ? '' : String(v)).trim();\n// escape ל-HTML של טלגרם, ובלי תווי Markdown (* _ ` [ ]): לא בדקנו באיזה parse_mode הצומת sendAndWait שולח, אז הטקסט בטוח בשניהם\nconst esc = (s) => str(s).replace(/[*_`\\[\\]]/gu, ' ').replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');\n\nconst ownerChatId = str(cfg.ownerChatId);\nif (!/^-?\\d{3,20}$/u.test(ownerChatId)) {\n  throw new Error('חסר ownerChatId בצומת \"הגדרות\" של WF10 (אותו Chat ID כמו ב-WF9)');\n}\nconst waitMinutes = Number(cfg.waitMinutes);\nconst wait = Number.isFinite(waitMinutes) && waitMinutes >= 1 && waitMinutes <= 1440 ? Math.round(waitMinutes) : 15;\n\nconst sessionId = str(input.sessionId);\nconst taskRecordId = str(input.taskRecordId);\n// קלט לא תקין (למשל המשימה לא נוצרה): אין למי לענות ואין מה לעדכן. עוצרים בשקט, הלקוח כבר קיבל \"העברתי לנציג\"\nif (!/^rec[A-Za-z0-9]{14}$/u.test(taskRecordId) || !/^[a-z]{2,8}:[A-Za-z0-9._@-]{1,100}$/u.test(sessionId)) return [];\n\nconst tg = /^tg:(-?\\d{1,20})$/u.exec(sessionId);\nconst channel = tg ? 'telegram' : 'web';\nconst customerChatId = tg ? tg[1] : '';\n\n// השאלה: השורה \"הלקוח כתב:\" שב-Notes של המשימה (WF5b כבר הוריד ממנה הודעות שמזכירות סיסמה או קוד)\nconst notes = str(input.taskNotes);\nconst said = (/^הלקוח כתב: (.*)$/mu.exec(notes) || [])[1] || '';\nconst hide = (s) => s\n  .replace(/[^\\s@<>\"']+@[^\\s@<>\"']+\\.[^\\s@<>\"']{2,}/gu, '(מייל הוסתר)')\n  .replace(/\\d(?:[\\s-]?\\d){12,18}/gu, '(מספר הוסתר)')\n  .replace(/(?:\\+972[\\s-]?|0)(?:[23489]|5\\d|7\\d)[\\s-]?\\d{3}[\\s-]?\\d{4}/gu, '(טלפון הוסתר)');\nconst question = hide(said).slice(0, 300);\nconst reason = (/^סיבה: (.*)$/mu.exec(notes) || [])[1] || str(input.taskTitle).replace(/^שירות: /u, '') || 'בקשה לנציג';\n\nconst where = channel === 'telegram' ? 'בוט השירות בטלגרם' : \"הצ'אט באתר\";\nconst lines = [\n  '🙋 פנייה לנציג מ' + esc(where),\n  'סיבה: ' + esc(reason),\n  question ? 'הלקוח כתב: «' + esc(question) + '»' : 'הלקוח לא כתב שאלה (ביקש נציג).',\n  'משימה: ' + esc(taskRecordId),\n  '',\n  channel === 'telegram'\n    ? 'התשובה שתכתבו בטופס תישלח ללקוח בבוט השירות, והמשימה תסומן כבוצעה.'\n    : 'הלקוח באתר, ולכן התשובה לא נשלחת אליו. היא נשמרת במשימה.',\n  'אם לא תענו תוך ' + wait + ' דקות, הלקוח יקבל הודעה שנציג יחזור אליו בשעות הפעילות.',\n];\n\nreturn [{\n  json: {\n    ownerChatId,\n    waitMinutes: wait,\n    channel,\n    customerChatId,\n    sessionId,\n    taskRecordId,\n    taskNotes: notes,\n    taskPriority: ['High', 'Normal', 'Low'].includes(str(input.taskPriority)) ? str(input.taskPriority) : 'Normal',\n    lang: str(input.lang) === 'en' ? 'en' : 'he',\n    question,\n    message: lines.join('\\n'),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "aa507159-05bc-4e72-ac22-7ef660901a9f",
+      "name": "שאלה למנהל וחיכוי לתשובה",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "chatId": "={{ $json.ownerChatId }}",
+        "message": "={{ $json.message }}",
+        "responseType": "freeText",
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": "={{ $json.waitMinutes }}",
+              "resumeUnit": "minutes"
+            }
+          },
+          "appendAttribution": false,
+          "messageButtonLabel": "לענות ללקוח",
+          "responseFormTitle": "תשובה ללקוח",
+          "responseFormDescription": "התשובה תישלח ללקוח בבוט השירות (רק בשיחה מטלגרם), ותישמר במשימה. עד 1,000 תווים, בלי מספרי כרטיס.",
+          "responseFormButtonLabel": "שליחה"
+        }
+      },
+      "webhookId": "c37d67b0-df9a-4197-bc25-d8c0bcd84893",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram · מנהל"
+        }
+      }
+    },
+    {
+      "id": "c33edff4-b08c-4ef6-a832-05cffccc1bab",
+      "name": "בדיקת התשובה",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// WF10 · צומת Code \"בדיקת התשובה\" (Run Once for All Items). רץ אחרי \"שאלה למנהל וחיכוי לתשובה\".\n// שלוש תוצאות:\n//   answered ← המנהל כתב תשובה תקינה. בטלגרם היא נשלחת ללקוח, והמשימה עוברת ל-Done עם התשובה ב-Notes\n//   timeout  ← לא הייתה תשובה בזמן. בטלגרם הלקוח מקבל \"נציג יחזור אליכם בשעות הפעילות\", והמשימה נשארת Open בעדיפות High\n//   invalid  ← התשובה ריקה, ארוכה מ-1,000 תווים, או עם רצף של 13–19 ספרות (אולי מספר כרטיס). לא נשלחת. כמו timeout\n// שיחה מהאתר (web): שום דבר לא נשלח ללקוח. התשובה נשמרת רק במשימה (D-24).\n// שעות הפעילות: מתוך docs/rag/07-hours-contact.md, כפי שאושרו. לא להוסיף שעות שלא כתובות שם.\n// Why Code: ולידציה, בחירת נוסח לפי שפה וערוץ, ובניית Notes חדש מהקודם, במקום אחד שנבדק מקומית.\n// הבדיקות המקומיות: tests/wf10.test.js\nconst prep = $('הכנת ההודעה למנהל').first().json || {};\nconst res = $input.first() ? $input.first().json || {} : {};\nconst str = (v) => (v === null || v === undefined ? '' : String(v));\nconst esc = (s) => str(s).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');\nconst MAX = 1000;\nconst he = prep.lang !== 'en';\n\nconst HOURS_HE = \"ימים א'–ה' 09:00–18:00, יום ו' וערבי חג 09:00–13:00\";\nconst HOURS_EN = 'Sunday–Thursday 09:00–18:00, Friday and holiday eves 09:00–13:00 (Israel time)';\nconst LATER_HE = 'עוד לא הספקנו לענות כאן. נציג יחזור אליכם בשעות הפעילות: ' + HOURS_HE + '.';\nconst LATER_EN = \"We haven't been able to answer here yet. An agent will get back to you during our opening hours: \" + HOURS_EN + '.';\n\nconst data = res.data && typeof res.data === 'object' ? res.data : null;\nconst got = data && typeof data.text === 'string';\nconst answer = got ? data.text.replace(/\\r\\n?/gu, '\\n').trim() : '';\n\nlet outcome = 'timeout';\nlet reason = 'לא הייתה תשובה בזמן';\nif (got) {\n  if (!answer) { outcome = 'invalid'; reason = 'התשובה ריקה'; }\n  else if (answer.length > MAX) { outcome = 'invalid'; reason = 'התשובה ארוכה מ-' + MAX + ' תווים'; }\n  else if (/\\d(?:[\\s-]?\\d){12,18}/u.test(answer)) { outcome = 'invalid'; reason = 'בתשובה יש רצף ספרות שנראה כמו מספר כרטיס'; }\n  else { outcome = 'answered'; reason = ''; }\n}\n\nconst telegram = prep.channel === 'telegram' && /^-?\\d{1,20}$/u.test(str(prep.customerChatId));\nlet customerText = '';\nif (telegram) {\n  customerText = outcome === 'answered'\n    ? (he ? 'תשובה מנציג של Shon Electronics:' : 'A reply from a Shon Electronics agent:') + '\\n\\n' + esc(answer)\n    : (he ? LATER_HE : LATER_EN);\n}\n\n// התאריך בפורמט dd/mm/yyyy hh:mm, שעון ישראל (R50)\nlet when = '';\ntry {\n  const d = data && data.respondedAt ? new Date(data.respondedAt) : new Date();\n  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));\n  when = p.day + '/' + p.month + '/' + p.year + ' ' + p.hour + ':' + p.minute;\n} catch (e) { when = ''; }\n\nconst add = outcome === 'answered'\n  ? 'תשובת המנהל' + (when ? ' (' + when + ')' : '') + (telegram ? ', נשלחה ללקוח בטלגרם' : ', לא נשלחה ללקוח (שיחה מהאתר)') + ':\\n' + answer\n  : 'אישור מנהל' + (when ? ' (' + when + ')' : '') + ': ' + reason + '. ' + (telegram ? 'הלקוח קיבל הודעה שנציג יחזור אליו.' : 'הלקוח באתר, לא נשלחה הודעה.');\nconst notes = (str(prep.taskNotes).trim() ? str(prep.taskNotes).trim() + '\\n\\n' : '') + add;\n\nreturn [{\n  json: {\n    outcome,\n    reason,\n    sendToCustomer: telegram && !!customerText,\n    customerChatId: telegram ? str(prep.customerChatId) : '',\n    customerText,\n    taskRecordId: str(prep.taskRecordId),\n    task: {\n      Status: outcome === 'answered' ? 'Done' : 'Open',\n      // נענתה: העדיפות נשארת כמו שהייתה. לא נענתה: High\n      Priority: outcome === 'answered' ? (['High', 'Normal', 'Low'].includes(str(prep.taskPriority)) ? str(prep.taskPriority) : 'Normal') : 'High',\n      Notes: notes.slice(0, 5000),\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "73df4511-e3a2-4b17-8ebb-59b6736e1da5",
+      "name": "לשלוח ללקוח בטלגרם?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.sendToCustomer }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "372b5e40-2836-4cf1-a202-b59313d46634",
+      "name": "הודעה ללקוח בבוט השירות",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        180
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.customerChatId }}",
+        "text": "={{ $json.customerText }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "webhookId": "159aa561-db50-4e37-bd8a-4be68836914d",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram · שירות לקוחות"
+        }
+      }
+    },
+    {
+      "id": "c157bfcd-623e-4ac3-8228-b2026603a646",
+      "name": "עדכון המשימה",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "authentication": "airtableOAuth2Api",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appXXXXXXXXXXXXXX",
+          "cachedResultName": "AI-ERP"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblXXXXXXXXXXXXXX",
+          "cachedResultName": "Tasks"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('בדיקת התשובה').item.json.taskRecordId }}",
+            "Status": "={{ $('בדיקת התשובה').item.json.task.Status }}",
+            "Priority": "={{ $('בדיקת התשובה').item.json.task.Priority }}",
+            "Notes": "={{ $('בדיקת התשובה').item.json.task.Notes }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "airtableOAuth2Api": {
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "id": "fd4f5e34-bd44-4c52-ba4a-ff4610e4f66e",
+      "name": "Sticky Note 42890f6f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        208
+      ],
+      "parameters": {
+        "content": "## WF10 · אישור מנהל לפניית שירות\nHuman-in-the-loop עם timeout. **WF5b** קורא לו בלי לחכות, אחרי \"פתיחת משימה לנציג\".\nבוט המנהל שולח לבעלים בלבד (ownerChatId ב\"הגדרות\") את הסיבה, מה הלקוח כתב (בלי מייל, טלפון ומספרים ארוכים) ומספר המשימה, עם כפתור **\"לענות ללקוח\"** שפותח טופס.\n**לא מפרסמים** בלי אישור שון. החוקים: docs/service-bot.md · D-24 · הבדיקות: tests/wf10.test.js",
+        "color": 4,
+        "width": 608,
+        "height": 224
+      }
+    },
+    {
+      "id": "e1d12d8c-8481-4107-bdbf-b198bc50db0e",
+      "name": "Sticky Note 7dc4ae86",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        624,
+        208
+      ],
+      "parameters": {
+        "content": "### המתנה עד waitMinutes (15)\nתשובה ← \"בדיקת התשובה\": לא ריקה, עד 1,000 תווים, בלי 13–19 ספרות ברצף.\nאין תשובה ← timeout: \"נציג יחזור אליכם בשעות הפעילות\" (docs/rag/07-hours-contact.md), המשימה Open ו-High.\nמי שמחזיק את הקישור לטופס יכול לענות. הקישור נשלח רק לצ'אט הנעול של הבעלים.",
+        "color": 5,
+        "width": 384,
+        "height": 224
+      }
+    },
+    {
+      "id": "b0caa705-d8c5-4da0-8b98-bc9bea23c336",
+      "name": "Sticky Note a1072342",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1072,
+        80
+      ],
+      "parameters": {
+        "content": "### שליחה ועדכון\nרק שיחה מטלגרם (tg:) מקבלת הודעה, דרך בוט השירות. שיחה מהאתר: התשובה נשמרת רק במשימה.\nהמשימה ב-Tasks: Done עם התשובה, או Open בעדיפות High. ה-Notes הקודמות נשמרות.",
+        "color": 3,
+        "width": 608,
+        "height": 352
+      }
+    }
+  ],
+  "connections": {
+    "פנייה שהועברה לנציג": {
+      "main": [
+        [
+          {
+            "node": "הגדרות",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הגדרות": {
+      "main": [
+        [
+          {
+            "node": "הכנת ההודעה למנהל",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הכנת ההודעה למנהל": {
+      "main": [
+        [
+          {
+            "node": "שאלה למנהל וחיכוי לתשובה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "שאלה למנהל וחיכוי לתשובה": {
+      "main": [
+        [
+          {
+            "node": "בדיקת התשובה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "בדיקת התשובה": {
+      "main": [
+        [
+          {
+            "node": "לשלוח ללקוח בטלגרם?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "לשלוח ללקוח בטלגרם?": {
+      "main": [
+        [
+          {
+            "node": "הודעה ללקוח בבוט השירות",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "עדכון המשימה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "הודעה ללקוח בבוט השירות": {
+      "main": [
+        [
+          {
+            "node": "עדכון המשימה",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WF_ERR_WORKFLOW_ID",
+    "timezone": "Asia/Jerusalem",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false
+}

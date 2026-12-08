@@ -58,7 +58,7 @@ const STATUS = {
 };
 const status = STATUS[str(order.Status)] ? STATUS[str(order.Status)][he ? 0 : 1] : str(order.Status) || (he ? 'לא ידוע' : 'unknown');
 const d = /^(\d{4})-(\d{2})-(\d{2})/u.exec(str(order.OrderDate));
-const date = d ? d[3] + '.' + d[2] + '.' + d[1] : '';
+const date = d ? d[3] + '/' + d[2] + '/' + d[1] : ''; // R50: dd/mm/yyyy
 const total = Number(order.Total);
 const money = Number.isFinite(total) ? Math.round(total).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ',') + ' ₪' : '';
 const shownId = str(order.StoreOrderId) || str(order.OrderId);

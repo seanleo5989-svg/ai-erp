@@ -7,6 +7,8 @@
 // פלט: פריט אחד. route = שם הפעולה, או 'error' עם response ו-httpStatus.
 
 const ORIGINS = ['http://127.0.0.1:8795', 'http://localhost:8795', 'https://seanleo5989-svg.github.io'];
+// R47: table ברמת הבקשה, אם נשלח, חייב להתאים לפעולה. ב-list הוא חייב להתאים ל-payload.table. בקשה בלי table עובדת כרגיל
+const ACTION_TABLE = { dashboard: '', 'invoice.draft': 'Invoices', 'order.status': 'Orders', 'task.update': 'Tasks' };
 const TABLES = ['Orders', 'Invoices', 'Leads', 'Tasks', 'Customers', 'Products', 'ErrorLog'];
 const DOC_TYPES = ['TaxInvoice', 'TaxInvoiceReceipt', 'Receipt'];
 const ORDER_STATUS = ['Paid', 'Shipped', 'Delivered', 'Cancelled', 'Refunded'];
@@ -78,5 +80,10 @@ if (action === 'dashboard') {
   return fail(400, 'unknown_action', 'פעולה לא מוכרת');
 }
 
+const sentTable = text(body.table);
+const wantTable = action === 'list' ? payload.table : ACTION_TABLE[action];
+if (sentTable && sentTable !== wantTable) {
+  return fail(400, 'wrong_table', wantTable ? 'הטבלה לא מתאימה לפעולה: ' + action + ' עובדת על ' + wantTable : 'לפעולה ' + action + ' לא שולחים table');
+}
 if (errors.length) return fail(400, 'invalid', 'חלק מהפרטים חסרים או לא תקינים: ' + errors.join('; '));
 return [{ json: { route: action, payload, formula } }];

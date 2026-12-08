@@ -89,6 +89,7 @@ SRC_CODE = {
     "WF5b": [("שומר סף", "src/wf5-guard.js"), ("בדיקת ההזמנה", "src/wf5-order.js"), ("בחירת קטעים", "src/wf5-context.js"), ("בדיקת התשובה", "src/wf5-answer.js"), ("תשובה סופית", "src/wf5-finish.js")],
     "WF6": [("חלוקה לקטעים", "src/wf6-chunks.js")],
     "WF7": [("בניית טקסט למוצרים", "src/wf7-products.js")],
+    "WF10": [("הכנת ההודעה למנהל", "src/wf10-prepare.js"), ("בדיקת התשובה", "src/wf10-answer.js")],
     "WF9": [("שומר ונתב", "src/wf9-guard.js"), ("פענוח הכוונה", "src/wf9-intent.js"), ("חישוב הדוח", "src/wf9-report.js")],
     "WF13": [
         ("בדיקת הבקשה", "src/wf13-public-check.js"),

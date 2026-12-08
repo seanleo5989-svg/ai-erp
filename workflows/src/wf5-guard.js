@@ -240,7 +240,8 @@ function decide(j, index) {
   const searchQuery = searchText(query, lang);
   const productCategories = categoriesOf(query);
   const productQuery = productCategories.length ? productCategories.join(', ') + ' · ' + searchQuery : searchQuery;
-  return { ...base, route: 'ask', kind: 'question', query, searchQuery, productCategories, productQuery, prompt: '<customer>\n' + query + '\n</customer>' };
+  const productKind = productCategories.includes('מסכים וטלוויזיות') ? productKindOf(query) : '';
+  return { ...base, route: 'ask', kind: 'question', query, searchQuery, productCategories, productKind, productQuery, prompt: '<customer>\n' + query + '\n</customer>' };
 }
 
 // המדיניות ב-Qdrant כתובה בעברית, ושאלה באנגלית מקבלת ציון נמוך מדי (0.23 בהרצה של 06.12).
@@ -278,13 +279,21 @@ const PRODUCT_CATS = [
   [/שעון|watch/iu, 'שעונים חכמים'],
   [/מקלדת|עכבר|keyboards?|mouse/iu, 'אביזרים ומקלדות'],
 ];
+// בתוך "מסכים וטלוויזיות": האם הלקוח שאל על טלוויזיה או על מסך מחשב. "בחירת קטעים" מסננת לפי הגודל (productKind)
+const TV_WORDS = /טלוויזי|טלויזי|\btv\b|televisions?/iu;
+const MONITOR_WORDS = /מסך מחשב|מסכי מחשב|מוניטור|monitors?\b|מסך גיימינג|מסך לעבודה|מסך למחשב/iu;
+function productKindOf(query) {
+  const tv = TV_WORDS.test(query);
+  const monitor = MONITOR_WORDS.test(query);
+  return tv === monitor ? '' : tv ? 'tv' : 'monitor';
+}
 function categoriesOf(query) {
   return PRODUCT_CATS.filter(([re]) => re.test(query)).map(([, cat]) => cat);
 }
 
 return $input.all().map((item, index) => {
   let out = decide((item && item.json) || {}, index);
-  // המוח עונה על הודעה אחת בכל הרצה. פריט נוסף לא נשלח לחיפוש, להזמנה או לזיכרון
+  // המוח עונה על הודעה אחת בכל ריצה. פריט נוסף לא נשלח לחיפוש, להזמנה או לזיכרון
   if (index > 0 && out.route !== 'reply') out = { ...out, route: 'reply', kind: 'multi', reply: t(out.lang, 'multi'), handoff: false };
   return { json: out };
 });

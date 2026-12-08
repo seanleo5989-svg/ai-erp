@@ -22,7 +22,21 @@ const MIN_SCORE = topic ? num(cfg.minScoreTopic, 0.33, 0, 1) : num(cfg.minScore,
 // מוצר מקטגוריה אחרת עדיין צריך את הסף הרגיל, כך שעכבר לא נכנס לשאלה על טלוויזיה
 const CATS = Array.isArray(g.productCategories) ? g.productCategories.map(str).filter(Boolean) : [];
 const PRODUCT_FLOOR = num(cfg.minScoreProduct, 0.2, 0, 1);
-const passes = (h) => h.score >= MIN_SCORE || (h.kind === 'product' && CATS.includes(h.category) && h.score >= PRODUCT_FLOOR);
+// 3.3: שאלה על טלוויזיה לא מקבלת מסך מחשב, ולהפך. בקטלוג אין שדה "סוג מוצר", ולכן לפי הגודל בשם או בטקסט:
+// מ-40 אינץ' ומעלה = טלוויזיה, מתחת = מסך מחשב. מוצר בלי גודל כתוב נשאר (עדיף מוצר מיותר על פני מוצר חסר)
+const KIND = g.productKind === 'tv' || g.productKind === 'monitor' ? g.productKind : '';
+const TV_MIN_INCH = 40;
+function inches(h) {
+  const m = /(\d{2,3}(?:\.\d)?)\s*(?:אינץ|inch|")/u.exec(h.title + ' ' + h.text);
+  return m ? Number(m[1]) : NaN;
+}
+function rightKind(h) {
+  if (!KIND || h.kind !== 'product' || h.category !== 'מסכים וטלוויזיות') return true;
+  const size = inches(h);
+  if (!Number.isFinite(size)) return true;
+  return KIND === 'tv' ? size >= TV_MIN_INCH : size < TV_MIN_INCH;
+}
+const passes = (h) => rightKind(h) && (h.score >= MIN_SCORE || (h.kind === 'product' && CATS.includes(h.category) && h.score >= PRODUCT_FLOOR));
 const TOP_K = num(cfg.topK, 4, 1, 10);
 const MAX_TEXT = 1500;
 const safe = (s, n) => str(s).replace(/[<>]/gu, ' ').replace(/\s+\n/gu, '\n').trim().slice(0, n);

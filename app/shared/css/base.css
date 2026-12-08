@@ -168,6 +168,12 @@ code, kbd, .mono { font-family: var(--mono); font-size: .92em; font-variant-nume
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
   animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 
+/* C9: בטלפון הכפתורים הצפים (נגישות, ובחנות גם "צריכים עזרה?") יושבים מעל התוכן. רווח בתחתית הדף בגובה הכפתור,
+   כדי שאפשר לגלול את השורה האחרונה אל מעליהם. דף הכניסה לא צריך: אין בו תוכן בתחתית */
+@media (max-width: 48rem) {
+  body:has(#a11y-fab):not(.gate-page) { padding-block-end: calc(3.25rem + 2 * var(--sp-4)); }
+}
+
 @media (max-width: 30rem) {
   .a11y-fab { inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); }
   .a11y-panel { inset-inline: var(--sp-3); inline-size: auto; inset-block-end: calc(var(--sp-4) + 4rem); }

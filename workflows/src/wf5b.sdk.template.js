@@ -307,6 +307,49 @@ const createTask = node({
   },
   output: [{ id: 'recTASK0001', createdTime: '2026-12-06T08:00:00.000Z', fields: { Title: 'שירות: בקשה לנציג (טלגרם)', Status: 'Open' } }]
 });
+// WF10 · אישור מנהל: כבוי עד ש-WF10 מפורסם ונבדק (שלב 5.4). צומת כבוי מעביר את הפריט כמו שהוא, ולכן "התשובה לבוט" לא משתנה.
+// מופעל ← הבעלים מקבל את הפנייה בבוט המנהל ועונה בטופס. בלי לחכות: הלקוח מקבל "העברתי לנציג" מיד (D-24).
+const askManager = node({
+  type: 'n8n-nodes-base.executeWorkflow',
+  version: 1.2,
+  config: {
+    name: 'אישור מנהל (WF10)',
+    position: [2890, 20],
+    disabled: true,
+    parameters: {
+      source: 'database',
+      workflowId: { __rl: true, mode: 'id', value: '__WF10_WORKFLOW_ID__', cachedResultName: 'AI-ERP · WF10 אישור מנהל לפניית שירות (Human-in-the-loop)' },
+      workflowInputs: {
+        mappingMode: 'defineBelow',
+        value: {
+          sessionId: expr("{{ $('תשובה סופית').item.json.sessionId }}"),
+          channel: expr("{{ $('תשובה סופית').item.json.channel }}"),
+          taskRecordId: expr("{{ $json.id || '' }}"),
+          taskTitle: expr("{{ $('תשובה סופית').item.json.task.title }}"),
+          taskNotes: expr("{{ $('תשובה סופית').item.json.task.notes }}"),
+          taskPriority: expr("{{ $('תשובה סופית').item.json.task.priority }}"),
+          lang: expr("{{ $('תשובה סופית').item.json.lang }}")
+        },
+        matchingColumns: [],
+        schema: [
+          { id: 'sessionId', displayName: 'sessionId', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' },
+          { id: 'channel', displayName: 'channel', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' },
+          { id: 'taskRecordId', displayName: 'taskRecordId', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' },
+          { id: 'taskTitle', displayName: 'taskTitle', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' },
+          { id: 'taskNotes', displayName: 'taskNotes', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' },
+          { id: 'taskPriority', displayName: 'taskPriority', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' },
+          { id: 'lang', displayName: 'lang', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' }
+        ],
+        attemptToConvertTypes: false,
+        convertFieldsToString: true
+      },
+      mode: 'each',
+      options: { waitForSubWorkflow: false }
+    },
+    onError: 'continueRegularOutput'
+  },
+  output: [{ id: 'recTASK0001', createdTime: '2026-12-06T08:00:00.000Z', fields: { Title: 'שירות: בקשה לנציג (טלגרם)', Status: 'Open' } }]
+});
 const result = node({
   type: 'n8n-nodes-base.set',
   version: 3.4,
@@ -336,7 +379,7 @@ const noteGuard = sticky('### 1 · שומר סף (בלי AI)\nקצב 20 הודע
 const noteReset = sticky('### /reset\nמוחק רק את הזיכרון של השיחה הזאת (sessionId). 10 הודעות אחרונות לכל לקוח, בלי זיכרון משותף.', [clearMemory], { color: 7 });
 const noteOrder = sticky('### 2 · בדיקת הזמנה\nרק כשהמייל ומספר ההזמנה שייכים לאותו לקוח. אחרת תשובה כללית אחת, בלי לגלות אם המייל קיים. 3 כישלונות ← הצעה לנציג · 5 ← עצירה לחצי שעה.', [findCustomer, findOrder, checkOrder], { color: 6 });
 const noteAsk = sticky('### 3 · שאלה: מתוך המדיניות והקטלוג\nחיפוש עם ציון ב-policies וב-products. **מתחת לסף ← "אין לי מידע מדויק על זה. להעביר לנציג?" בלי AI.** ספים ב"הגדרות": minScoreTopic 0.33 לשאלה עם מילת נושא של החנות, minScore 0.45 לכל השאר, ו-minScoreProduct 0.2 למוצר מהקטגוריה שהלקוח ביקש ("עזרה בקניית טלוויזיה" ← מסכים וטלוויזיות, לפי "שומר סף").\nמעל הסף ← gpt-4.1-mini (עד 300 טוקנים) עונה JSON, ו"בדיקת התשובה" פוסלת מקור שלא נשלף, מספר או טלפון שלא במקור, והבטחת הנחה.', [searchPolicies, searchProducts, pickContext, hasContext, agent, checkAnswer], { color: 5 });
-const noteEnd = sticky('### 4 · סוף\nאזהרת כרטיס, ספירת "אין מידע" (3 ברצף ← נציג), הצעה לנציג להודעה הבאה.\nנציג ← משימה ב-Tasks: Type=Service, Channel=Telegram או Store (D-19), ותקציר קצר בלבד.\n❗ בהרצת בדיקה הצומת "פתיחת משימה לנציג" מוצמד ולא כותב ל-Airtable.', [finish, needsHuman, createTask, result], { color: 3 });
+const noteEnd = sticky('### 4 · סוף\nאזהרת כרטיס, ספירת "אין מידע" (3 ברצף ← נציג), הצעה לנציג להודעה הבאה.\nנציג ← משימה ב-Tasks: Type=Service, Channel=Telegram או Store (D-19), ותקציר קצר בלבד.\n❗ בהרצת בדיקה הצומת "פתיחת משימה לנציג" מוצמד ולא כותב ל-Airtable.', [finish, needsHuman, createTask, askManager, result], { color: 3 });
 
 export default workflow('ai-erp-wf5b', 'AI-ERP · WF5b מוח סוכן השירות (sub-workflow לטלגרם ולאתר, מדיניות בלבד)')
   .add(callIn)
@@ -351,7 +394,7 @@ export default workflow('ai-erp-wf5b', 'AI-ERP · WF5b מוח סוכן השיר�
       .onFalse(finish))))))
   .add(finish)
   .to(needsHuman
-    .onTrue(createTask.to(result))
+    .onTrue(createTask.to(askManager.to(result)))
     .onFalse(result))
   .add(noteMain)
   .add(noteGuard)

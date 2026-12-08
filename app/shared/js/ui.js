@@ -18,7 +18,7 @@
     date(iso) {
       if (!iso) return '';
       const d = new Date(iso);
-      return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; // R50: dd/mm/yyyy
     },
     dateTime(iso) {
       if (!iso) return '';

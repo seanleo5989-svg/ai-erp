@@ -211,3 +211,28 @@ test('גם מאותה קטגוריה יש רצפה: מתחת ל-minScoreProduct 
   assert.equal(context([{}], weak, { ...SETTINGS3, minScoreProduct: 0.1 }, TV_GUARD).hasContext, true);
   assert.equal(context([{}], weak, SETTINGS, TV_GUARD).kind, 'noinfo');
 });
+
+// 3.3 (08.12): בתשובה על טלוויזיה נכנס גם מסך המחשב ASUS (07.12, צ'אט באתר הציבורי). עכשיו לפי הגודל: מ-40 אינץ' = טלוויזיה
+const DISPLAYS = [
+  catHit('SE-DS-5001', "ASUS ROG Swift OLED PG27UCDM 27 אינץ'", 'מסכים וטלוויזיות', 0.31),
+  catHit('SE-DS-5003', "LG OLED evo C5 65 אינץ'", 'מסכים וטלוויזיות', 0.29),
+  catHit('SE-DS-5002', "Samsung Odyssey OLED G8 32 אינץ'", 'מסכים וטלוויזיות', 0.28),
+];
+test('שאלה על טלוויזיה: רק מסכים מ-40 אינץ\'. שאלה על מסך מחשב: רק מתחת ל-40', () => {
+  const tv = context([{}], DISPLAYS, SETTINGS3, { ...TV_GUARD, productKind: 'tv' });
+  assert.deepEqual(tv.sources.map((s) => s.id), ['SE-DS-5003']);
+  const mon = context([{}], DISPLAYS, SETTINGS3, { ...TV_GUARD, productKind: 'monitor' });
+  assert.deepEqual(mon.sources.map((s) => s.id), ['SE-DS-5001', 'SE-DS-5002']);
+});
+test('סוג מסך לא ברור, או מוצר בלי גודל: לא מסננים', () => {
+  const any = context([{}], DISPLAYS, SETTINGS3, { ...TV_GUARD, productKind: '' });
+  assert.equal(any.sources.length, 3);
+  const old = context([{}], DISPLAYS, SETTINGS3, TV_GUARD);
+  assert.equal(old.sources.length, 3);
+  const noSize = [catHit('SE-DS-5009', 'מסך בלי גודל', 'מסכים וטלוויזיות', 0.3)];
+  assert.equal(context([{}], noSize, SETTINGS3, { ...TV_GUARD, productKind: 'tv' }).sources.length, 1);
+});
+test('סינון הגודל רק בקטגוריית המסכים: מוצר אחר עם "אינץ\'" לא נפגע', () => {
+  const laptop = [catHit('SE-LT-1001', "MacBook Pro 14 אינץ'", 'מחשבים ניידים', 0.6)];
+  assert.equal(context([{}], laptop, SETTINGS3, { ...TV_GUARD, productKind: 'tv' }).sources.length, 1);
+});

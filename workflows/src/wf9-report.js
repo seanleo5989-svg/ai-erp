@@ -2,7 +2,7 @@
 // כל המספרים של בוט המנהל מחושבים כאן, מהטבלאות ב-Airtable. המודל לא מחשב ולא כותב אף מספר.
 // קלט: הפקודה מ"פקודה לדוח", והשורות משש קריאות Airtable (פורמט Airtable v2.2: { id, createdTime, fields }).
 // פלט: פריט אחד עם replyText (HTML של טלגרם: רק <b> ו-<code>, כל טקסט מהטבלאות עובר esc).
-// תאריכים לפי שעון ישראל. סכומים: ₪ מעוגל. תאריכים: dd.MM.
+// תאריכים לפי שעון ישראל. סכומים: ₪ מעוגל. תאריכים: dd/mm/yyyy (R50).
 // Why Code: שמונה דוחות עם קיבוץ, מיון, עיגול ותאריכים בישראל. בצמתים מוכנים זה היה עשרות צמתים, בלי בדיקה מקומית.
 // הבדיקות המקומיות: tests/wf9-report.test.js
 const ZONE = 'Asia/Jerusalem';
@@ -23,7 +23,7 @@ const ils = (n) => Math.round(num(n)).toLocaleString('en-US') + ' ₪';
 const esc = (v) => text(v).replace(/[&<>]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const clip = (v, n) => { const s = text(v).replace(/\s+/gu, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
 const day = (v) => text(v).slice(0, 10);
-const ddmm = (v) => (/^\d{4}-\d{2}-\d{2}/u.test(text(v)) ? `${text(v).slice(8, 10)}.${text(v).slice(5, 7)}` : '');
+const ddmm = (v) => (/^\d{4}-\d{2}-\d{2}/u.test(text(v)) ? `${text(v).slice(8, 10)}/${text(v).slice(5, 7)}/${text(v).slice(0, 4)}` : '');
 function israelDate(ts) {
   const d = new Date(text(ts));
   if (Number.isNaN(d.getTime())) return '';
@@ -84,9 +84,9 @@ const reports = {
   },
   revenue() {
     const head = `<b>💰 הכנסות ${monthName}</b>`;
-    if (!monthSales.length) return `${head}\nעוד אין הכנסות החודש: לא הופקה חשבונית מס מאז 01.${today.slice(5, 7)}.`;
+    if (!monthSales.length) return `${head}\nעוד אין הכנסות החודש: לא הופקה חשבונית מס מאז ${ddmm(month + '-01')}.`;
     return [
-      `${head} · 01.${today.slice(5, 7)}–${ddmm(today)}`,
+      `${head} · ${ddmm(month + '-01')}–${ddmm(today)}`,
       `סה״כ: ${ils(sum(monthSales))} · ${plural(monthSales.length, 'מסמך אחד', 'מסמכים')}`,
       `מתוכם היום: ${ils(sum(todaySales))}`,
       'חשבוניות מס וחשבוניות מס/קבלה שהופקו, כולל מע״מ. קבלות לא נספרות, כי הן משלמות חשבונית שכבר נספרה.',

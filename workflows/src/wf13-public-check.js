@@ -10,6 +10,9 @@
 const ORIGINS = ['http://127.0.0.1:8795', 'http://localhost:8795', 'https://seanleo5989-svg.github.io'];
 // chatPerDay: מכסה יומית לכל הצ'אט באתר יחד (כל ה-IP). כל תשובה עולה כמה עשיריות סנט ב-OpenAI, והיתרה שם בתשלום מראש,
 // כך ששימוש חריג לא ירוקן אותה בזמן הבדיקה. מתאפסת בחצות, שעון ישראל
+// R47: הבקשה יכולה לכלול table, כמו בדרישות ({ action, table, payload }). השרת עדיין קובע לאן לכתוב;
+// table שנשלח חייב להתאים לפעולה. בקשה בלי table ממשיכה לעבוד. לצ'אט אין טבלה (הוא כותב ל-Tasks רק בהעברה לנציג)
+const ACTION_TABLE = { 'lead.create': 'Leads', 'order.create': 'Orders', 'payment.confirmed': 'Orders', 'order.track': 'Orders', chat: '' };
 const LIMITS = { windowMs: 60 * 1000, perIp: 20, chatPerIp: 6, chatPerDay: 300, maxBody: 8000, maxIps: 500 };
 const SHIPPING = ['courier', 'locker', 'express'];
 const PAY_METHODS = ['card', 'bit', 'wallet'];
@@ -33,7 +36,9 @@ const origin = text(headers.origin);
 if (origin && !ORIGINS.includes(origin)) return fail(403, 'forbidden', 'הבקשה הגיעה ממקור לא מורשה');
 
 // 2. מגבלת קצב לכל IP. ב-n8n staticData נשמר רק בהרצות אמיתיות (לא בהרצת בדיקה מהעורך)
-const ip = text(String(headers['x-forwarded-for'] || headers['x-real-ip'] || 'unknown').split(',')[0]) || 'unknown';
+// C2: הערך הראשון ב-x-forwarded-for הוא מה שהלקוח שלח, ולכן אפשר לזייף אותו. ב-n8n Cloud הבקשה עוברת ב-Cloudflare,
+// שכותב את cf-connecting-ip בעצמו (ונבדק ב-08.12 שגם x-real-ip זהה לו). לכן הם קודמים, ו-x-forwarded-for רק גיבוי
+const ip = text(String(headers['cf-connecting-ip'] || headers['x-real-ip'] || headers['x-forwarded-for'] || 'unknown').split(',')[0]) || 'unknown';
 const store = $getWorkflowStaticData('global');
 const now = Date.now();
 store.rl = isObj(store.rl) ? store.rl : {};
@@ -59,6 +64,14 @@ if (size > LIMITS.maxBody) return fail(400, 'too_large', 'הבקשה ארוכה 
 const action = text(body.action);
 const p = isObj(body.payload) ? body.payload : null;
 if (!p) return fail(400, 'invalid', 'חסר payload בבקשה');
+
+// table (R47): רק לפעולה מוכרת. פעולה לא מוכרת נדחית למטה עם unknown_action
+const table = text(body.table);
+if (table && Object.prototype.hasOwnProperty.call(ACTION_TABLE, action) && table !== ACTION_TABLE[action]) {
+  return fail(400, 'wrong_table', ACTION_TABLE[action]
+    ? 'הטבלה לא מתאימה לפעולה: ' + action + ' כותבת ל-' + ACTION_TABLE[action]
+    : 'לפעולה ' + action + ' לא שולחים table');
+}
 
 const errors = [];
 const need = (cond, msg) => { if (!cond) errors.push(msg); };

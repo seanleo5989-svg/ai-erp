@@ -105,6 +105,22 @@ test('מגבלת קצב: 20 בקשות לדקה ל-IP, ו-6 הודעות צ\'א�
   assert.equal(check(msg, { staticData: chatData }).httpStatus, 429);
 });
 
+test('C2: מגבלת הקצב לפי cf-connecting-ip, ו-x-forwarded-for מזויף לא עוקף אותה', () => {
+  const staticData = {};
+  const body = { action: 'order.track', payload: { email: 'a@b.co', orderId: 'ORD-0001' } };
+  // אותו לקוח אמיתי מאחורי Cloudflare, ובכל בקשה הוא ממציא x-forwarded-for אחר
+  for (let i = 0; i < 20; i += 1) {
+    const headers = { 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '203.0.113.' + i + ', 198.51.100.7' };
+    assert.equal(check(body, { staticData, headers }).route, 'order.track');
+  }
+  const r = check(body, { staticData, headers: { 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '203.0.113.99' } });
+  assert.equal(r.httpStatus, 429);
+  // לקוח אחר עם cf-connecting-ip אחר לא מושפע
+  assert.equal(check(body, { staticData, headers: { 'cf-connecting-ip': '198.51.100.8' } }).route, 'order.track');
+  // בלי Cloudflare: x-real-ip ואז x-forwarded-for
+  assert.equal(check(body, { staticData, headers: { 'x-real-ip': '192.0.2.1' } }).route, 'order.track');
+});
+
 test('מכסה יומית לצ\'אט: 300 הודעות תקינות ביום מכל ה-IP יחד, ואז הפניה לנציג בלי AI', () => {
   const staticData = {};
   const msg = { action: 'chat', payload: { sessionId: 'abcdefgh12', message: 'יש לכם אוזניות?' } };
@@ -200,4 +216,18 @@ test('chat: שגיאה מהמוח = unavailable, בלי פרטי השגיאה', 
   const [r] = run(CHAT, { input: [{ error: { message: 'OpenAI 401 key sk-...' } }] });
   assert.equal(r.response.status, 'unavailable');
   assert.equal(JSON.stringify(r).includes('sk-'), false);
+});
+
+test('R47: table שמתאים לפעולה מתקבל, table אחר נדחה ב-400 wrong_table, בלי table עובד', () => {
+  const lead = { name: 'דנה כהן', email: 'dana@example.com', interest: 'מסך למשרד' };
+  assert.equal(check({ action: 'lead.create', table: 'Leads', payload: lead }).route, 'lead.create');
+  assert.equal(check({ action: 'lead.create', payload: lead }).route, 'lead.create');
+  const bad = check({ action: 'lead.create', table: 'Invoices', payload: lead });
+  assert.equal(bad.httpStatus, 400);
+  assert.equal(bad.response.status, 'wrong_table');
+  assert.match(bad.response.message, /Leads/u);
+  assert.equal(check({ action: 'order.track', table: 'Orders', payload: { email: 'noa@example.com', storeOrderId: 'SE-10231' } }).route, 'order.track');
+  assert.equal(check({ action: 'chat', table: 'Tasks', payload: { sessionId: 'abcdefgh12', message: 'שלום' } }).response.status, 'wrong_table');
+  // פעולה לא מוכרת נשארת unknown_action גם עם table
+  assert.equal(check({ action: 'drop.table', table: 'Leads', payload: {} }).response.status, 'unknown_action');
 });

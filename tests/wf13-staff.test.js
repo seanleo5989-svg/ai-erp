@@ -145,3 +145,14 @@ test('order.status New→Paid (אישור ידני, למשל העברה): טיו
 test('order.status: הזמנה שלא קיימת', () => {
   assert.equal(statusRun('Paid', null).response.reason, 'order_not_found');
 });
+
+test('R47: table ברמת הבקשה חייב להתאים לפעולה (ב-list: ל-payload.table)', () => {
+  assert.equal(check({ action: 'task.update', table: 'Tasks', payload: { recordId: 'rec00000000000001', status: 'Done' } }).route, 'task.update');
+  assert.equal(check({ action: 'task.update', table: 'Orders', payload: { recordId: 'rec00000000000001', status: 'Done' } }).response.status, 'wrong_table');
+  assert.equal(check({ action: 'order.status', table: 'Orders', payload: { orderId: 'ORD-0001', status: 'Shipped' } }).route, 'order.status');
+  assert.equal(check({ action: 'invoice.draft', table: 'Leads', payload: { docType: 'Receipt', customerId: 'CUST-0003', description: 'תשלום', total: 100 } }).httpStatus, 400);
+  assert.equal(check({ action: 'list', table: 'Orders', payload: { table: 'Orders' } }).route, 'list');
+  assert.equal(check({ action: 'list', table: 'Invoices', payload: { table: 'Orders' } }).response.status, 'wrong_table');
+  assert.equal(check({ action: 'dashboard', table: 'Orders', payload: {} }).response.status, 'wrong_table');
+  assert.equal(check({ action: 'dashboard', payload: {} }).route, 'dashboard');
+});

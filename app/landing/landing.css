@@ -130,6 +130,8 @@
 @media (max-width: 30rem) {
   .gate-doors { inline-size: 100%; }
   .gate-door { flex: 1 1 100%; }
+  /* בטלפון שלוש הדלתות מגיעות עד תחתית המסך, ולכן כפתור העצירה עולה לפינה העליונה (הכפתור "דילוג" בפינה השנייה) */
+  .gate-pause { inset-block-end: auto; inset-block-start: max(var(--sp-4), env(safe-area-inset-top)); }
 }
 @media print {
   .gate-page { background: #fff; color: #000; }

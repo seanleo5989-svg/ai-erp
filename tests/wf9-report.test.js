@@ -70,7 +70,7 @@ const reply = (command, opts) => {
 test('/revenue: חשבוניות מס וחשבוניות מס/קבלה שהופקו החודש. בלי קבלה, בלי טיוטה ובלי נובמבר', () => {
   const t = reply('revenue');
   // 9,380.4 + 3,890 + 2,390 + 13,257 = 28,917.4 ← מעוגל
-  assert.match(t, /<b>💰 הכנסות דצמבר 2026<\/b> · 01\.12–06\.12/);
+  assert.match(t, /<b>💰 הכנסות דצמבר 2026<\/b> · 01\/12\/2026–06\/12\/2026/);
   assert.match(t, /סה״כ: 28,917 ₪ · 4 מסמכים/);
   assert.match(t, /מתוכם היום: 15,647 ₪/);
   assert.match(t, /קבלות לא נספרות/);
@@ -80,7 +80,7 @@ test('/revenue בחודש ריק: הודעה ברורה, לא 0 ₪ מבלבל',
   const november = INVOICES.map((r) => ({ ...r, fields: { ...r.fields, IssueDate: r.fields.IssueDate ? '2026-11-15' : undefined } }));
   const t = reply('revenue', { tables: { 'חשבוניות': november } });
   assert.match(t, /הכנסות דצמבר 2026/);
-  assert.match(t, /עוד אין הכנסות החודש: לא הופקה חשבונית מס מאז 01\.12\./);
+  assert.match(t, /עוד אין הכנסות החודש: לא הופקה חשבונית מס מאז 01\/12\/2026\./);
   assert.doesNotMatch(t, /סה״כ/);
   const today = reply('today', { tables: { 'חשבוניות': EMPTY } });
   assert.match(today, /הכנסות היום: 0 ₪ · מתחילת החודש: 0 ₪/);
@@ -96,9 +96,9 @@ test('/open: רק חשבוניות מס שהופקו ולא שולמו, הישנ
   assert.match(t, /<b>🧾 חשבוניות מס פתוחות: 3 · 18,937 ₪<\/b>/);
   const lines = t.split('\n').slice(1);
   assert.equal(lines.length, 3);
-  assert.equal(lines[0], `• מס' 1001 · ${name('CUST-0001')} · 1,790 ₪ · 20.11`);
-  assert.equal(lines[1], `• מס' 1003 · ${name('CUST-0001')} · 3,890 ₪ · 04.12`);
-  assert.equal(lines[2], `• מס' 1004 · ${name('CUST-0005')} · 13,257 ₪ · 06.12`);
+  assert.equal(lines[0], `• מס' 1001 · ${name('CUST-0001')} · 1,790 ₪ · 20/11/2026`);
+  assert.equal(lines[1], `• מס' 1003 · ${name('CUST-0001')} · 3,890 ₪ · 04/12/2026`);
+  assert.equal(lines[2], `• מס' 1004 · ${name('CUST-0005')} · 13,257 ₪ · 06/12/2026`);
   assert.doesNotMatch(t, /14,059|5,315/, 'טיוטה ונדחה לא חוב');
 });
 
@@ -106,8 +106,8 @@ test('/debts: מקובץ לפי לקוח, הגדול ראשון, עם החשבו
   const t = reply('debts');
   assert.match(t, /<b>👥 חובות לפי לקוח: 2 לקוחות · 18,937 ₪<\/b>/);
   const lines = t.split('\n').slice(1);
-  assert.equal(lines[0], `• ${name('CUST-0005')} · 13,257 ₪ · חשבונית אחת · הישנה מ-06.12`);
-  assert.equal(lines[1], `• ${name('CUST-0001')} · 5,680 ₪ · 2 חשבוניות · הישנה מ-20.11`);
+  assert.equal(lines[0], `• ${name('CUST-0005')} · 13,257 ₪ · חשבונית אחת · הישנה מ-06/12/2026`);
+  assert.equal(lines[1], `• ${name('CUST-0001')} · 5,680 ₪ · 2 חשבוניות · הישנה מ-20/11/2026`);
 });
 
 test('/open ו-/debts בלי חובות', () => {
@@ -125,14 +125,14 @@ test('/tasks: משימות שלא הושלמו, לפי תאריך ודחיפות
   assert.match(t, /<b>✅ משימות פתוחות: 6<\/b> · להיום: 2 · באיחור: 0/);
   const lines = t.split('\n').slice(1);
   assert.equal(lines.length, 6);
-  assert.match(lines[0], /^• 06\.12 · להתקשר לגלעד נחום .* · דחוף$/);
-  assert.match(lines[1], /^• 06\.12 · לשלוח הצעת מחיר/);
+  assert.match(lines[0], /^• 06\/12\/2026 · להתקשר לגלעד נחום .* · דחוף$/);
+  assert.match(lines[1], /^• 06\/12\/2026 · לשלוח הצעת מחיר/);
   assert.match(t, /ORD-0010 · בטיפול/);
   assert.doesNotMatch(t, /לסגור החזר כספי/, 'Done לא מוצג');
   const late = asAirtable('X')({ Title: 'משימה שפספסנו', Status: 'Open', DueDate: '@today-2', Priority: 'Low' }, 0);
   const t2 = reply('tasks', { tables: { 'משימות': [...TABLES['משימות'], late] } });
   assert.match(t2, /באיחור: 1/);
-  assert.match(t2.split('\n')[1], /^• ⏰ 04\.12 · משימה שפספסנו · נמוך$/);
+  assert.match(t2.split('\n')[1], /^• ⏰ 04\/12\/2026 · משימה שפספסנו · נמוך$/);
 });
 
 test('/errors: רק פתוחות, החדשה ראשונה, תאריך לפי שעון ישראל', () => {
@@ -140,8 +140,8 @@ test('/errors: רק פתוחות, החדשה ראשונה, תאריך לפי ש�
   assert.match(t, /<b>🚨 שגיאות פתוחות: 2<\/b>/);
   const lines = t.split('\n').slice(1);
   // 22:30 UTC ב-05.12 = 00:30 ב-06.12 בישראל
-  assert.equal(lines[0], '• 06.12 · WF8 · ההפקה נכשלה: PDF.co לא ענה · חמורה');
-  assert.equal(lines[1], '• 04.12 · WF3 · ליד לא נשמר: בלי מייל');
+  assert.equal(lines[0], '• 06/12/2026 · WF8 · ההפקה נכשלה: PDF.co לא ענה · חמורה');
+  assert.equal(lines[1], '• 04/12/2026 · WF3 · ליד לא נשמר: בלי מייל');
   assert.doesNotMatch(t, /טופלה/);
   assert.match(reply('errors', { tables: { 'שגיאות': EMPTY } }), /אין שגיאות פתוחות/);
 });
@@ -151,15 +151,15 @@ test('/orders: New ו-Paid בלבד, הוותיקה ראשונה', () => {
   // ORD-0012 3,890 + ORD-0013 14,059 + ORD-0014 9,380 + ORD-0015 5,315
   assert.match(t, /<b>📦 הזמנות שעוד לא נשלחו: 4 · 32,644 ₪<\/b>/);
   const lines = t.split('\n').slice(1);
-  assert.equal(lines[0], `• ORD-0012 · ${name('CUST-0001')} · 3,890 ₪ · שולמה, לשלוח · 04.12`);
-  assert.equal(lines[3], `• ORD-0015 · ${name('CUST-0012')} · 5,315 ₪ · ממתינה לתשלום · 06.12`);
+  assert.equal(lines[0], `• ORD-0012 · ${name('CUST-0001')} · 3,890 ₪ · שולמה, לשלוח · 04/12/2026`);
+  assert.equal(lines[3], `• ORD-0015 · ${name('CUST-0012')} · 5,315 ₪ · ממתינה לתשלום · 06/12/2026`);
   assert.doesNotMatch(t, /ORD-0016|ORD-0010/, 'מבוטלת ונשלחה לא ממתינות');
 });
 
 test('/today: כל המספרים יחד, מאותם חישובים', () => {
   const t = reply('today');
   assert.equal(t, [
-    '<b>📊 סיכום היום · 06.12</b>',
+    '<b>📊 סיכום היום · 06/12/2026</b>',
     '💰 הכנסות היום: 15,647 ₪ · מתחילת החודש: 28,917 ₪',
     '📦 הזמנות היום: 1 · ממתינות למשלוח: 4',
     '🧾 חשבוניות מס פתוחות: 3 · 18,937 ₪',

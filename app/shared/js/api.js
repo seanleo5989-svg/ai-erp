@@ -74,7 +74,7 @@
     if (httpStatus === 404) return errorResult('not_found', 404);
     if (httpStatus === 429) return errorResult('rate_limited', 429, serverMessage(body));
     if (httpStatus === 400 || httpStatus === 413) {
-      const status = isObj(body) && ['invalid', 'too_large', 'unknown_action'].includes(body.status) ? body.status : 'invalid';
+      const status = isObj(body) && ['invalid', 'too_large', 'unknown_action', 'wrong_table'].includes(body.status) ? body.status : 'invalid';
       return errorResult(status, httpStatus, serverMessage(body) || MESSAGES.invalid);
     }
     if (httpStatus === 503 && isObj(body) && body.status === 'unavailable') return errorResult('unavailable', 503, serverMessage(body));
@@ -177,8 +177,11 @@
       return result;
     }
 
-    function publicCall(action, payload) { return call('public', { action, payload: payload || {} }); }
-    function staffCall(action, payload) { return call('staff', { action, payload: payload || {} }); }
+    /* R47: כל כתיבה נשלחת כ-{ action, table, payload }. השרת בודק שהטבלה מתאימה לפעולה */
+    const WRITE_TABLE = { 'lead.create': 'Leads', 'order.create': 'Orders', 'payment.confirmed': 'Orders', 'invoice.draft': 'Invoices', 'order.status': 'Orders', 'task.update': 'Tasks' };
+    const envelope = (action, payload) => (WRITE_TABLE[action] ? { action, table: WRITE_TABLE[action], payload: payload || {} } : { action, payload: payload || {} });
+    function publicCall(action, payload) { return call('public', envelope(action, payload)); }
+    function staffCall(action, payload) { return call('staff', envelope(action, payload)); }
 
     /* מזהה שיחה לצ'אט: אקראי, ללשונית הזאת בלבד. בלי קידומת (המוח מוסיף 'web:') */
     function chatSessionId() {

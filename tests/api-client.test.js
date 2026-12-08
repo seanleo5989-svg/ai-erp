@@ -64,7 +64,7 @@ test('קריאה ציבורית: POST ל-ai-erp-public עם JSON, בלי עוג�
   assert.equal(seen.url, `${BASE}/ai-erp-public`);
   assert.equal(seen.init.method, 'POST');
   assert.equal(seen.init.credentials, 'omit');
-  assert.deepEqual(JSON.parse(seen.init.body), { action: 'lead.create', payload: { name: 'נועה' } });
+  assert.deepEqual(JSON.parse(seen.init.body), { action: 'lead.create', table: 'Leads', payload: { name: 'נועה' } }); // R47
   assert.equal(seen.init.headers['x-aierp-key'], undefined);
   assert.equal(r.ok, true);
   assert.equal(r.status, 'new');
@@ -300,4 +300,27 @@ test('צ\'אט באתר: /human של טלגרם הופך לכפתור "נציג 
   assert.equal(api.webChatText('לנציג אנושי כותבים /human בכל שלב.'), 'לנציג אנושי לוחצים על "נציג אנושי" בראש החלון.');
   assert.equal(api.webChatText('Please try again, or type /human for an agent.'), 'Please try again, or press "נציג אנושי" at the top of the chat.');
   assert.equal(api.webChatText(null), '');
+});
+
+test('R47: כל כתיבה נשלחת עם table שמתאים לפעולה; קריאה וצ׳אט בלי table', async () => {
+  const bodies = [];
+  const { c } = client(async (url, init) => { bodies.push(JSON.parse(init.body)); return reply(200, { ok: true, status: 'ok', message: '' }); });
+  c.setStaffKey('k3y-For-Staff-0001');
+  await c.publicCall('order.create', {});
+  await c.publicCall('payment.confirmed', {});
+  await c.staffCall('invoice.draft', {});
+  await c.staffCall('order.status', {});
+  await c.staffCall('task.update', {});
+  await c.publicCall('chat', {});
+  await c.publicCall('order.track', {});
+  await c.staffCall('dashboard');
+  assert.deepEqual(bodies.map((b) => b.table), ['Orders', 'Orders', 'Invoices', 'Orders', 'Tasks', undefined, undefined, undefined]);
+});
+
+test('R47: תשובת 400 wrong_table נשמרת עם ההודעה בעברית מהשרת', async () => {
+  const { c } = client(async () => reply(400, { ok: false, status: 'wrong_table', message: 'הטבלה לא מתאימה לפעולה: lead.create כותבת ל-Leads' }));
+  const r = await c.publicCall('lead.create', {});
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 'wrong_table');
+  assert.match(r.message, /Leads/u);
 });
